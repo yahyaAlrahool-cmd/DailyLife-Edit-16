@@ -1,0 +1,18 @@
+import { queryOptions } from '@tanstack/react-query';
+import { getProfile,getSettings } from './account';
+import { listMyWords } from './words';
+import { listNotes } from './notes';
+import { listPhrases,listReviews } from './phrases';
+import { searchDictionary } from './dictionary';
+import { listSessions,listDailyStats } from './sessions';
+import { listSpeakingLogs,listWritingSubmissions,listCorrections } from './productions';
+import { getLearningSummary } from './learning';
+export const accountOptions=(id:string)=>queryOptions({queryKey:['account',id],queryFn:async()=>({profile:await getProfile(id),settings:await getSettings(id)}),staleTime:30000});
+export const wordsOptions=(id:string)=>queryOptions({queryKey:['words',id],queryFn:listMyWords});
+export const notesOptions=(id:string)=>queryOptions({queryKey:['notes',id],queryFn:()=>listNotes()});
+export const phrasesOptions=(id:string)=>queryOptions({queryKey:['phrases',id],queryFn:listPhrases});
+export const reviewsOptions=(id:string)=>queryOptions({queryKey:['reviews',id],queryFn:listReviews});
+export const dictionaryOptions=(id:string,q='')=>queryOptions({queryKey:['dictionary',id,q],queryFn:()=>searchDictionary(q,100)});
+export const sessionsOptions=(id:string)=>queryOptions({queryKey:['sessions',id],queryFn:listSessions,refetchInterval:15000,refetchOnWindowFocus:'always' as const});
+export const progressOptions=(id:string)=>queryOptions({queryKey:['progress',id],queryFn:async()=>({stats:await listDailyStats(),speaking:await listSpeakingLogs(),writing:await listWritingSubmissions(),corrections:await listCorrections()})});
+export const summaryOptions=(id:string)=>queryOptions({queryKey:['learning-summary',id],queryFn:()=>getLearningSummary(id),refetchInterval:15000,refetchOnWindowFocus:'always' as const});

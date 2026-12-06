@@ -1,0 +1,28 @@
+import type { OxfordWord } from "@/lib/simple/schemas";
+
+export const MOCK_OXFORD_WORDS: OxfordWord[] = [
+  { word: "teacher", pos: "noun", cefr: "A1" },
+  { word: "short", pos: "adjective", cefr: "A1" },
+  { word: "story", pos: "noun", cefr: "A1" },
+  { word: "small", pos: "adjective", cefr: "A1" },
+  { word: "room", pos: "noun", cefr: "A1" },
+  { word: "class", pos: "noun", cefr: "A1" },
+  { word: "kite", pos: "noun", cefr: "A2" },
+  { word: "morning", pos: "noun", cefr: "A1" },
+  { word: "school", pos: "noun", cefr: "A1" },
+  { word: "friend", pos: "noun", cefr: "A1" },
+  { word: "window", pos: "noun", cefr: "A1" },
+  { word: "listen", pos: "verb", cefr: "A1" },
+  { word: "answer", pos: "verb", cefr: "A1" },
+  { word: "question", pos: "noun", cefr: "A1" },
+  { word: "smile", pos: "verb", cefr: "A2" },
+  { word: "write", pos: "verb", cefr: "A1" },
+  { word: "read", pos: "verb", cefr: "A1" },
+  { word: "share", pos: "verb", cefr: "A2" },
+  { word: "notebook", pos: "noun", cefr: "A2" },
+  { word: "coffee", pos: "noun", cefr: "A1" },
+  { word: "break", pos: "noun", cefr: "A1" },
+  { word: "table", pos: "noun", cefr: "A1" },
+  { word: "learn", pos: "verb", cefr: "A1" },
+  { word: "practice", pos: "noun", cefr: "A2" },
+];

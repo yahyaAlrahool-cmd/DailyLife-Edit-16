@@ -1,0 +1,253 @@
+/* Simple Mode Design Tokens — scoped strictly under .dh-simple */
+html.dark {
+  color-scheme: dark;
+  scrollbar-width: thin;
+  scrollbar-color: #2b2728 transparent;
+}
+
+html.dark::-webkit-scrollbar,
+html.dark .dh-simple::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+html.dark::-webkit-scrollbar-track,
+html.dark .dh-simple::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+html.dark::-webkit-scrollbar-thumb,
+html.dark .dh-simple::-webkit-scrollbar-thumb {
+  background-color: #2b2728;
+  border-radius: 999px;
+}
+
+.dh-simple {
+  --dh-bg: #0f0d0e;
+  --dh-card: #1b1819;
+  --dh-elevated: #231f21;
+  --dh-border: #2b2728;
+  --dh-text: #f4f1f0;
+  --dh-secondary: #a8a2a3;
+  --dh-muted: #5d5658;
+  --dh-green: #2fd37a;
+  --dh-green-soft: rgba(47, 211, 122, 0.14);
+  --dh-green-ink: #072213;
+  --dh-error: #ff5d5d;
+  --dh-error-soft: rgba(255, 93, 93, 0.14);
+  --dh-warm: #ffb454;
+  --dh-warm-soft: rgba(255, 180, 84, 0.14);
+
+  --dh-font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --dh-font-ar: "Tajawal", ui-sans-serif, system-ui, sans-serif;
+
+  --dh-radius-btn: 14px;
+  --dh-radius-btn-sm: 12px;
+  --dh-radius-card: 18px;
+  --dh-radius-card-lg: 20px;
+  --dh-radius-cover: 28px;
+  --dh-radius-pill: 999px;
+
+  --dh-stage-max-width: 1600px;
+  --dh-stage-side-pad: 20px;
+
+  background-color: var(--dh-bg);
+  color: var(--dh-text);
+  font-family: var(--dh-font-sans);
+  color-scheme: dark;
+  -webkit-font-smoothing: antialiased;
+}
+
+@media (min-width: 640px) {
+  .dh-simple {
+    --dh-stage-side-pad: 32px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .dh-simple {
+    --dh-stage-side-pad: 40px;
+  }
+}
+
+.dh-stage-container {
+  width: 100%;
+  max-width: var(--dh-stage-max-width, 1600px);
+  margin-inline: auto;
+  padding-inline: var(--dh-stage-side-pad, 20px);
+  box-sizing: border-box;
+}
+
+.dh-simple [dir="rtl"],
+.dh-simple .dh-ar {
+  font-family: var(--dh-font-ar);
+}
+
+.dh-stage-root {
+  color-scheme: dark;
+  scrollbar-width: none;
+}
+
+.dh-stage-root ::-webkit-scrollbar {
+  display: none;
+}
+
+.dh-stage-body-main {
+  overflow: visible;
+}
+
+.dh-subtitle-active {
+  background-color: rgba(47, 211, 122, 0.14);
+  box-shadow:
+    inset 0 -2px 0 var(--dh-green),
+    0 0 0 1px rgba(47, 211, 122, 0.35);
+  border-radius: 6px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  transition: background-color 180ms ease-out;
+}
+
+.dh-subtitle-idle {
+  border-radius: 6px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  transition: background-color 180ms ease-out;
+}
+
+.dh-option-row {
+  min-height: 64px;
+  max-height: 104px;
+  padding: 18px 24px;
+  font-size: clamp(22px, 1.9vw, 34px);
+  line-height: 1.25;
+}
+
+.dh-simple :is(button, a, input, textarea, select, [tabindex]):focus-visible {
+  outline: 2px solid var(--dh-green);
+  outline-offset: 2px;
+}
+
+.dh-simple-card {
+  background-color: var(--dh-card);
+  border: 1px solid var(--dh-border);
+  border-radius: var(--dh-radius-card);
+}
+
+.dh-simple-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 48px;
+  min-width: 44px;
+  padding: 0 1.25rem;
+  border-radius: var(--dh-radius-btn);
+  font-weight: 600;
+  font-size: clamp(15px, 1vw, 17px);
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  border: 1px solid transparent;
+}
+
+@media (min-width: 1024px) {
+  .dh-simple-btn {
+    font-size: clamp(16px, 1.05vw, 18px);
+  }
+}
+
+.dh-simple-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.dh-simple-btn-primary {
+  background-color: var(--dh-green);
+  color: var(--dh-green-ink);
+}
+
+.dh-simple-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.dh-simple-btn-surface {
+  background-color: var(--dh-card);
+  border-color: var(--dh-border);
+  color: var(--dh-text);
+}
+
+.dh-simple-btn-surface:hover:not(:disabled) {
+  background-color: var(--dh-elevated);
+}
+
+.dh-simple-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  padding: 0 1.125rem;
+  border-radius: var(--dh-radius-pill);
+  font-weight: 600;
+  font-size: 0.9375rem;
+  border: 1px solid var(--dh-border);
+  background-color: var(--dh-card);
+  color: var(--dh-text);
+  cursor: pointer;
+}
+
+.dh-simple-pill[data-active="true"] {
+  background-color: var(--dh-green);
+  border-color: var(--dh-green);
+  color: var(--dh-green-ink);
+}
+
+.dh-simple-sentence {
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  font-size: clamp(30px, 3.2vw + 8px, 62px);
+  overflow-wrap: anywhere;
+}
+
+.dh-simple-reading {
+  font-size: clamp(20px, 1.5vw + 12px, 36px);
+  line-height: 1.5;
+  max-width: 75ch;
+  overflow-wrap: anywhere;
+}
+
+.dh-arrow-hint {
+  display: none;
+}
+
+@media (hover: hover) and (pointer: fine) and (min-width: 768px) {
+  .dh-arrow-hint {
+    display: inline-flex;
+  }
+}
+
+.dh-simple-touch {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.dh-simple-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.dh-simple-cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 76px;
+}
+
+.dh-touch-only {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .dh-touch-only {
+    display: block;
+  }
+}

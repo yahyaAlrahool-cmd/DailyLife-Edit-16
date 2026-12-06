@@ -1,0 +1,13 @@
+word,part_of_speech,simple_english_definition,pronunciation,cefr_level,topic,difficulty_level,example_phrases,audio_url,image_url,source,is_active
+grab,verb,To take something quickly.,,,Daily life,,Let's grab a coffee before the meeting.,,,development-sample,
+wait,verb,To stay in one place until something happens.,,,Daily life,,I'm waiting for the next train.,,,development-sample,
+plan,noun,A list of things you want to do.,,,Daily life,,What's the plan for today?,,,development-sample,
+plan,verb,To decide what you will do and how you will do it.,,,Daily life,,We plan to travel in the summer.,,,development-sample,
+catch up,phrasal verb,To talk with someone about recent news.,,,Daily life,,We should catch up this week.,,,development-sample,
+meet,verb,"To see and talk to someone, often at a planned time.",,,Daily life,,I will meet my friend at the station.,,,development-sample,
+coffee,noun,A hot drink made from roasted beans.,,,Food and drink,,I usually drink coffee in the morning.,,,development-sample,
+schedule,noun,A plan that shows when things will happen.,,,Work,,My schedule is busy this week.,,,development-sample,
+appointment,noun,"A planned time to meet someone, for example a doctor.",,,Daily life,,I have a dentist appointment at ten.,,,development-sample,
+improve,verb,"To become better, or to make something better.",,,Learning,,I want to improve my English. | She worked hard to improve her speaking.,,,development-sample,
+borrow,verb,To take something from someone and give it back later.,,,Daily life,,Can I borrow your pen?,,,development-sample,
+crowded,adjective,Full of people.,,,Travel,,The train was very crowded this morning.,,,development-sample,

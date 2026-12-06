@@ -1,0 +1,802 @@
+/* Simple Mode Motion Rules — 60fps GPU-only transform & opacity */
+.dh-simple {
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+}
+
+.dh-animating {
+  will-change: transform, opacity;
+}
+
+/* Progress bar (4px top bar): GPU scaleX transition */
+.dh-progress-fill {
+  transform-origin: left center;
+  transition: transform 300ms var(--ease-out);
+}
+
+/* New sentence / step fade-up (180ms) */
+@keyframes dh-fade-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.dh-fade-up {
+  animation: dh-fade-up 180ms var(--ease-out) both;
+}
+
+/* Route fallback fade (180ms) */
+@keyframes dh-route-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.dh-route-enter {
+  animation: dh-route-fade 180ms var(--ease-out) both;
+}
+
+/* Correct green fill (250ms) */
+@keyframes dh-correct-pop {
+  0% {
+    transform: scale3d(0.985, 0.985, 1);
+  }
+  50% {
+    transform: scale3d(1.015, 1.015, 1);
+  }
+  100% {
+    transform: scale3d(1, 1, 1);
+  }
+}
+
+.dh-correct-anim {
+  animation: dh-correct-pop 250ms var(--ease-out) both;
+}
+
+/* Wrong shake (200ms) */
+@keyframes dh-wrong-shake {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  25% {
+    transform: translate3d(-6px, 0, 0);
+  }
+  75% {
+    transform: translate3d(6px, 0, 0);
+  }
+}
+
+.dh-wrong-shake {
+  animation: dh-wrong-shake 200ms var(--ease-out) both;
+}
+
+/* Mic listening pulse loop (1.2s on pseudo-element, zero layout cost) */
+.dh-mic-pulse {
+  position: relative;
+}
+
+.dh-mic-pulse::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
+  border-radius: 9999px;
+  border: 2px solid var(--dh-green);
+  opacity: 0;
+  pointer-events: none;
+  animation: dh-mic-ring 1.2s var(--ease-out) infinite;
+}
+
+@keyframes dh-mic-ring {
+  0% {
+    transform: scale3d(0.92, 0.92, 1);
+    opacity: 0.7;
+  }
+  100% {
+    transform: scale3d(1.26, 1.26, 1);
+    opacity: 0;
+  }
+}
+
+/* Drawer slide (240ms) */
+.dh-drawer-panel {
+  transition: transform 240ms var(--ease-out);
+}
+
+.dh-drawer-scrim {
+  transition: opacity 240ms var(--ease-out);
+}
+
+/* SVG 5:00 timer ring (1s linear stroke-dashoffset) */
+.dh-ring-stroke {
+  transition: stroke-dashoffset 1s linear;
+}
+
+/* PageNavigator transitions (220ms) */
+.dh-page-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.dh-page-transition {
+  transition:
+    transform 220ms var(--ease-out),
+    opacity 220ms ease-out;
+}
+
+.dh-page-spring {
+  transition:
+    transform 200ms var(--ease-out),
+    opacity 200ms ease-out;
+}
+
+/* Image decode fade-in */
+.dh-img-fade {
+  transition: opacity 180ms ease-out;
+}
+
+/* Inline typist blinking caret (CSS only, opacity-only GPU animation) */
+@keyframes dh-caret-pulse {
+  0%,
+  45% {
+    opacity: 1;
+  }
+  55%,
+  100% {
+    opacity: 0;
+  }
+}
+
+.dh-caret-blink {
+  display: inline-block;
+  width: 2.5px;
+  height: 0.92em;
+  margin-inline: 1.5px;
+  vertical-align: -0.1em;
+  border-radius: 999px;
+  background-color: var(--dh-green);
+  animation: dh-caret-pulse 1.05s steps(1, end) infinite;
+}
+
+.dh-caret-blink[data-keyboard-lang="non-en"] {
+  background-color: #ff9f43;
+}
+
+.dh-write-caret-abs {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 2px;
+  height: 0.92em;
+  margin-inline: 0;
+  border-radius: 999px;
+  pointer-events: none;
+  background-color: var(--dh-green);
+  animation: dh-caret-pulse 1.05s steps(1, end) infinite;
+}
+
+.dh-write-caret-abs[data-keyboard-lang="non-en"] {
+  background-color: #ff9f43;
+}
+
+/* Drag & Drop settle transition */
+.dh-dnd-chip {
+  touch-action: none;
+  user-select: none;
+}
+
+.dh-dnd-chip[data-dragging="true"] {
+  will-change: transform;
+}
+
+.dh-dnd-ghost {
+  pointer-events: none;
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 60;
+}
+
+.dh-dnd-ghost[data-dragging="true"] {
+  will-change: transform;
+}
+
+.dh-helper-dock {
+  touch-action: none;
+  user-select: none;
+}
+
+.dh-helper-dock[data-dragging="true"] {
+  will-change: transform;
+}
+
+/* Step 4 Practice Words: Say-it expanding ripple rings (GPU transform + opacity, 1.6s loop) */
+@keyframes dh-sayit-ripple-expand {
+  0% {
+    transform: scale3d(0.1, 0.1, 1);
+    opacity: 1;
+  }
+  100% {
+    transform: scale3d(1, 1, 1);
+    opacity: 0;
+  }
+}
+
+.dh-sayit-ripple {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  border: 3px solid #15392a;
+  pointer-events: none;
+  z-index: 10;
+  animation: dh-sayit-ripple-expand 1.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.dh-sayit-ripple-2 {
+  animation-delay: 0.8s;
+}
+
+/* Step 4 target soft green halo (mount fade-in with 40ms stagger & 160ms fade-out) */
+@keyframes dh-halo-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes dh-halo-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+.dh-target-halo {
+  position: relative;
+}
+
+.dh-target-halo::after {
+  content: "";
+  position: absolute;
+  inset: -3px -14px;
+  border-radius: 24px;
+  border: 1.5px solid rgba(47, 211, 122, 0.5);
+  box-shadow: 0 0 18px rgba(47, 211, 122, 0.22);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.dh-target-halo.dh-word-halo::after {
+  inset: -4px -16px;
+  border-radius: 28px;
+}
+
+.dh-target-halo[data-halo-state="enter"]::after {
+  animation: dh-halo-fade-in 200ms var(--ease-out) var(--dh-halo-delay, 0ms) both;
+}
+
+.dh-target-halo[data-halo-state="steady"]::after {
+  opacity: 1;
+}
+
+.dh-target-halo[data-halo-state="leave"]::after {
+  animation: dh-halo-fade-out 160ms var(--ease-out) forwards;
+}
+
+/* Step 4 sentence, outline & bottom row transform shift (280ms slide down, 240ms return) */
+.dh-step4-row {
+  transition: transform 280ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  will-change: transform;
+}
+
+.dh-step4-row[data-row-phase="returning"] {
+  transition: transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes dh-match-pct-reveal {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.dh-match-pct-reveal {
+  animation: dh-match-pct-reveal 200ms var(--ease-out) both;
+}
+
+/* Step 4 main-word cross-fade back to pending gray on exit */
+@keyframes dh-word-crossfade {
+  from {
+    opacity: 0.35;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.dh-word-exit-fade {
+  animation: dh-word-crossfade 160ms var(--ease-out) both;
+}
+
+/* Step 4 main-word Arabic translation reveal (220ms fade + 8px slide) */
+@keyframes dh-ar-reveal {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.dh-ar-reveal {
+  animation: dh-ar-reveal 220ms var(--ease-out) both;
+}
+
+/* Step 4 SVG speaking outline stroke-dashoffset draw (650ms at t=120ms), retract (220ms), end glow pulse (240ms at t=770ms) */
+@keyframes dh-outline-draw {
+  from {
+    stroke-dashoffset: var(--dh-outline-len, 1200);
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes dh-outline-retract {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: var(--dh-outline-len, 1200);
+  }
+}
+
+@keyframes dh-outline-glow-pulse {
+  0% {
+    opacity: 0;
+  }
+  50% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0.4;
+  }
+}
+
+@keyframes dh-outline-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+.dh-outline-wrap[data-outline-state="exiting"] {
+  animation: dh-outline-fade-out 160ms var(--ease-out) forwards;
+}
+
+.dh-outline-draw {
+  animation: dh-outline-draw 650ms cubic-bezier(0.65, 0, 0.35, 1) 120ms both;
+}
+
+.dh-outline-retract {
+  animation: dh-outline-retract 220ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+.dh-outline-glow {
+  border-radius: inherit;
+  box-shadow: 0 0 18px rgba(47, 211, 122, 0.32);
+  animation: dh-outline-glow-pulse 240ms var(--ease-out) 770ms both;
+}
+
+.dh-outline-glow[data-glow-state="retracting"],
+.dh-outline-glow[data-glow-state="exiting"] {
+  animation: dh-outline-fade-out 160ms var(--ease-out) forwards;
+}
+
+/* Step 5 Write phrase vertical slide (450ms cubic-bezier(0.22, 1, 0.36, 1)) */
+@keyframes dh-write-out {
+  from {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+  to {
+    transform: translate3d(0, -170px, 0);
+    opacity: 0;
+  }
+}
+
+@keyframes dh-write-in {
+  from {
+    transform: translate3d(0, 170px, 0);
+    opacity: 0;
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+}
+
+@keyframes dh-write-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes dh-write-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes dh-write-out-back {
+  from {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+  to {
+    transform: translate3d(0, 170px, 0);
+    opacity: 0;
+  }
+}
+
+@keyframes dh-write-in-back {
+  from {
+    transform: translate3d(0, -170px, 0);
+    opacity: 0;
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+}
+
+@keyframes dh-write-ar-card-in {
+  from {
+    transform: translate3d(0, 6px, 0);
+    opacity: 0;
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+}
+
+.dh-write-animating {
+  will-change: transform, opacity;
+}
+
+.dh-write-outgoing {
+  animation: dh-write-out 450ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.dh-write-incoming {
+  animation: dh-write-in 450ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.dh-write-outgoing-back {
+  animation: dh-write-out-back 450ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.dh-write-incoming-back {
+  animation: dh-write-in-back 450ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.dh-write-ar-card {
+  animation: dh-write-ar-card-in 150ms ease-out both;
+}
+
+/* Step 6 Read Aloud: 2 pulsing outer rings + recording timer pill (GPU transform & opacity only) */
+@keyframes dh-read-pulse {
+  0% {
+    transform: scale3d(1.02, 1.02, 1);
+    opacity: 0.45;
+  }
+  100% {
+    transform: scale3d(1.45, 1.45, 1);
+    opacity: 0;
+  }
+}
+
+.dh-read-pulse-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  border: 1.5px solid #34d880;
+  pointer-events: none;
+  animation: dh-read-pulse 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.dh-read-pulse-ring-2 {
+  animation-delay: 1.2s;
+}
+
+.dh-read-pulse-ring[data-paused="true"] {
+  animation-play-state: paused;
+}
+
+@keyframes dh-read-timer-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.dh-read-timer-pill {
+  animation: dh-read-timer-in 150ms var(--ease-out) both;
+}
+
+/* Reduced motion: "reduce" OR ("device" + OS prefers-reduced-motion).
+   Never affects data-motion="always". Uses 150ms opacity cross-fade only. */
+.dh-simple[data-motion="reduce"] *,
+.dh-simple[data-motion="reduce"] *::before,
+.dh-simple[data-motion="reduce"] *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+}
+
+.dh-simple[data-motion="reduce"] .dh-fade-up,
+.dh-simple[data-motion="reduce"] .dh-route-enter,
+.dh-simple[data-motion="reduce"] .dh-correct-anim,
+.dh-simple[data-motion="reduce"] .dh-wrong-shake,
+.dh-simple[data-motion="reduce"] .dh-word-exit-fade,
+.dh-simple[data-motion="reduce"] .dh-ar-reveal,
+.dh-simple[data-motion="reduce"] .dh-match-pct-reveal,
+.dh-simple[data-motion="reduce"] .dh-read-timer-pill {
+  animation: dh-route-fade 150ms ease both !important;
+  transform: none !important;
+}
+
+.dh-simple[data-motion="reduce"] .dh-mic-pulse::after {
+  animation: none !important;
+  opacity: 0.5;
+  transform: scale3d(1.08, 1.08, 1);
+}
+
+.dh-simple[data-motion="reduce"] .dh-read-pulse-ring {
+  animation: none !important;
+  transform: none !important;
+  opacity: 0.25 !important;
+}
+
+.dh-simple[data-motion="reduce"] .dh-read-pulse-ring-2 {
+  opacity: 0 !important;
+}
+
+.dh-simple[data-motion="reduce"] .dh-caret-blink,
+.dh-simple[data-motion="reduce"] .dh-write-caret-abs {
+  animation: none !important;
+  opacity: 1;
+}
+
+.dh-simple[data-motion="reduce"] .dh-sayit-ripple {
+  animation: none !important;
+  opacity: 0 !important;
+}
+
+.dh-simple[data-motion="reduce"] .dh-target-halo[data-halo-state="enter"]::after {
+  animation: dh-halo-fade-in 150ms ease 0ms both !important;
+}
+
+.dh-simple[data-motion="reduce"] .dh-target-halo[data-halo-state="leave"]::after {
+  animation: dh-halo-fade-out 150ms ease forwards !important;
+}
+
+.dh-simple[data-motion="reduce"] .dh-step4-row,
+.dh-simple[data-motion="reduce"] .dh-step4-row[data-row-phase="returning"],
+.dh-simple[data-motion="reduce"] .dh-page-transition,
+.dh-simple[data-motion="reduce"] .dh-page-spring,
+.dh-simple[data-motion="reduce"] .dh-img-fade,
+.dh-simple[data-motion="reduce"] .dh-drawer-scrim {
+  transition: opacity 150ms ease !important;
+}
+
+.dh-simple[data-motion="reduce"] .dh-drawer-panel,
+.dh-simple[data-motion="reduce"] .dh-tap-translate-layer {
+  transform: none !important;
+  transition: opacity 150ms ease !important;
+}
+
+.dh-simple[data-motion="reduce"][data-state="open"],
+.dh-simple[data-motion="reduce"][data-state="closed"] {
+  --tw-enter-translate-x: 0;
+  --tw-enter-translate-y: 0;
+  --tw-exit-translate-x: 0;
+  --tw-exit-translate-y: 0;
+  animation-duration: 150ms !important;
+  transition: opacity 150ms ease !important;
+}
+
+.dh-simple[data-motion="reduce"] .dh-outline-wrap {
+  animation: dh-route-fade 150ms ease both !important;
+}
+
+.dh-simple[data-motion="reduce"] .dh-outline-wrap[data-outline-state="exiting"],
+.dh-simple[data-motion="reduce"] .dh-outline-wrap[data-outline-state="retracting"] {
+  animation: dh-outline-fade-out 150ms ease forwards !important;
+}
+
+.dh-simple[data-motion="reduce"] .dh-outline-draw,
+.dh-simple[data-motion="reduce"] .dh-outline-retract {
+  animation: none !important;
+  stroke-dashoffset: 0 !important;
+}
+
+.dh-simple[data-motion="reduce"] .dh-outline-glow {
+  animation: none !important;
+  opacity: 0.4 !important;
+}
+
+.dh-simple[data-motion="reduce"] .dh-write-animating {
+  will-change: opacity;
+}
+
+.dh-simple[data-motion="reduce"] .dh-write-outgoing,
+.dh-simple[data-motion="reduce"] .dh-write-outgoing-back {
+  animation: dh-write-fade-out 150ms ease forwards !important;
+  transform: none !important;
+}
+
+.dh-simple[data-motion="reduce"] .dh-write-incoming,
+.dh-simple[data-motion="reduce"] .dh-write-incoming-back,
+.dh-simple[data-motion="reduce"] .dh-write-ar-card {
+  animation: dh-write-fade-in 150ms ease both !important;
+  transform: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dh-simple[data-motion="device"] *,
+  .dh-simple[data-motion="device"] *::before,
+  .dh-simple[data-motion="device"] *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+
+  .dh-simple[data-motion="device"] .dh-fade-up,
+  .dh-simple[data-motion="device"] .dh-route-enter,
+  .dh-simple[data-motion="device"] .dh-correct-anim,
+  .dh-simple[data-motion="device"] .dh-wrong-shake,
+  .dh-simple[data-motion="device"] .dh-word-exit-fade,
+  .dh-simple[data-motion="device"] .dh-ar-reveal,
+  .dh-simple[data-motion="device"] .dh-match-pct-reveal,
+  .dh-simple[data-motion="device"] .dh-read-timer-pill {
+    animation: dh-route-fade 150ms ease both !important;
+    transform: none !important;
+  }
+
+  .dh-simple[data-motion="device"] .dh-mic-pulse::after {
+    animation: none !important;
+    opacity: 0.5;
+    transform: scale3d(1.08, 1.08, 1);
+  }
+
+  .dh-simple[data-motion="device"] .dh-read-pulse-ring {
+    animation: none !important;
+    transform: none !important;
+    opacity: 0.25 !important;
+  }
+
+  .dh-simple[data-motion="device"] .dh-read-pulse-ring-2 {
+    opacity: 0 !important;
+  }
+
+  .dh-simple[data-motion="device"] .dh-caret-blink,
+  .dh-simple[data-motion="device"] .dh-write-caret-abs {
+    animation: none !important;
+    opacity: 1;
+  }
+
+  .dh-simple[data-motion="device"] .dh-sayit-ripple {
+    animation: none !important;
+    opacity: 0 !important;
+  }
+
+  .dh-simple[data-motion="device"] .dh-target-halo[data-halo-state="enter"]::after {
+    animation: dh-halo-fade-in 150ms ease 0ms both !important;
+  }
+
+  .dh-simple[data-motion="device"] .dh-target-halo[data-halo-state="leave"]::after {
+    animation: dh-halo-fade-out 150ms ease forwards !important;
+  }
+
+  .dh-simple[data-motion="device"] .dh-step4-row,
+  .dh-simple[data-motion="device"] .dh-step4-row[data-row-phase="returning"],
+  .dh-simple[data-motion="device"] .dh-page-transition,
+  .dh-simple[data-motion="device"] .dh-page-spring,
+  .dh-simple[data-motion="device"] .dh-img-fade,
+  .dh-simple[data-motion="device"] .dh-drawer-scrim {
+    transition: opacity 150ms ease !important;
+  }
+
+  .dh-simple[data-motion="device"] .dh-drawer-panel,
+  .dh-simple[data-motion="device"] .dh-tap-translate-layer {
+    transform: none !important;
+    transition: opacity 150ms ease !important;
+  }
+
+  .dh-simple[data-motion="device"][data-state="open"],
+  .dh-simple[data-motion="device"][data-state="closed"] {
+    --tw-enter-translate-x: 0;
+    --tw-enter-translate-y: 0;
+    --tw-exit-translate-x: 0;
+    --tw-exit-translate-y: 0;
+    animation-duration: 150ms !important;
+    transition: opacity 150ms ease !important;
+  }
+
+  .dh-simple[data-motion="device"] .dh-outline-wrap {
+    animation: dh-route-fade 150ms ease both !important;
+  }
+
+  .dh-simple[data-motion="device"] .dh-outline-wrap[data-outline-state="exiting"],
+  .dh-simple[data-motion="device"] .dh-outline-wrap[data-outline-state="retracting"] {
+    animation: dh-outline-fade-out 150ms ease forwards !important;
+  }
+
+  .dh-simple[data-motion="device"] .dh-outline-draw,
+  .dh-simple[data-motion="device"] .dh-outline-retract {
+    animation: none !important;
+    stroke-dashoffset: 0 !important;
+  }
+
+  .dh-simple[data-motion="device"] .dh-outline-glow {
+    animation: none !important;
+    opacity: 0.4 !important;
+  }
+
+  .dh-simple[data-motion="device"] .dh-write-animating {
+    will-change: opacity;
+  }
+
+  .dh-simple[data-motion="device"] .dh-write-outgoing,
+  .dh-simple[data-motion="device"] .dh-write-outgoing-back {
+    animation: dh-write-fade-out 150ms ease forwards !important;
+    transform: none !important;
+  }
+
+  .dh-simple[data-motion="device"] .dh-write-incoming,
+  .dh-simple[data-motion="device"] .dh-write-incoming-back,
+  .dh-simple[data-motion="device"] .dh-write-ar-card {
+    animation: dh-write-fade-in 150ms ease both !important;
+    transform: none !important;
+  }
+}
+
+/* Pause continuous CSS animations while the browser tab is hidden */
+html[data-tab-hidden="true"] .dh-simple *,
+html[data-tab-hidden="true"] .dh-simple *::before,
+html[data-tab-hidden="true"] .dh-simple *::after {
+  animation-play-state: paused !important;
+}

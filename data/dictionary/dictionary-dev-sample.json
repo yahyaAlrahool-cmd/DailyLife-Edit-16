@@ -1,0 +1,123 @@
+[
+ {
+  "word": "grab",
+  "part_of_speech": "verb",
+  "simple_english_definition": "To take something quickly.",
+  "topic": "Daily life",
+  "example_phrases": [
+   "Let's grab a coffee before the meeting."
+  ],
+  "source": "development-sample"
+ },
+ {
+  "word": "wait",
+  "part_of_speech": "verb",
+  "simple_english_definition": "To stay in one place until something happens.",
+  "topic": "Daily life",
+  "example_phrases": [
+   "I'm waiting for the next train."
+  ],
+  "source": "development-sample"
+ },
+ {
+  "word": "plan",
+  "part_of_speech": "noun",
+  "simple_english_definition": "A list of things you want to do.",
+  "topic": "Daily life",
+  "example_phrases": [
+   "What's the plan for today?"
+  ],
+  "source": "development-sample"
+ },
+ {
+  "word": "plan",
+  "part_of_speech": "verb",
+  "simple_english_definition": "To decide what you will do and how you will do it.",
+  "topic": "Daily life",
+  "example_phrases": [
+   "We plan to travel in the summer."
+  ],
+  "source": "development-sample"
+ },
+ {
+  "word": "catch up",
+  "part_of_speech": "phrasal verb",
+  "simple_english_definition": "To talk with someone about recent news.",
+  "topic": "Daily life",
+  "example_phrases": [
+   "We should catch up this week."
+  ],
+  "source": "development-sample"
+ },
+ {
+  "word": "meet",
+  "part_of_speech": "verb",
+  "simple_english_definition": "To see and talk to someone, often at a planned time.",
+  "topic": "Daily life",
+  "example_phrases": [
+   "I will meet my friend at the station."
+  ],
+  "source": "development-sample"
+ },
+ {
+  "word": "coffee",
+  "part_of_speech": "noun",
+  "simple_english_definition": "A hot drink made from roasted beans.",
+  "topic": "Food and drink",
+  "example_phrases": [
+   "I usually drink coffee in the morning."
+  ],
+  "source": "development-sample"
+ },
+ {
+  "word": "schedule",
+  "part_of_speech": "noun",
+  "simple_english_definition": "A plan that shows when things will happen.",
+  "topic": "Work",
+  "example_phrases": [
+   "My schedule is busy this week."
+  ],
+  "source": "development-sample"
+ },
+ {
+  "word": "appointment",
+  "part_of_speech": "noun",
+  "simple_english_definition": "A planned time to meet someone, for example a doctor.",
+  "topic": "Daily life",
+  "example_phrases": [
+   "I have a dentist appointment at ten."
+  ],
+  "source": "development-sample"
+ },
+ {
+  "word": "improve",
+  "part_of_speech": "verb",
+  "simple_english_definition": "To become better, or to make something better.",
+  "topic": "Learning",
+  "example_phrases": [
+   "I want to improve my English.",
+   "She worked hard to improve her speaking."
+  ],
+  "source": "development-sample"
+ },
+ {
+  "word": "borrow",
+  "part_of_speech": "verb",
+  "simple_english_definition": "To take something from someone and give it back later.",
+  "topic": "Daily life",
+  "example_phrases": [
+   "Can I borrow your pen?"
+  ],
+  "source": "development-sample"
+ },
+ {
+  "word": "crowded",
+  "part_of_speech": "adjective",
+  "simple_english_definition": "Full of people.",
+  "topic": "Travel",
+  "example_phrases": [
+   "The train was very crowded this morning."
+  ],
+  "source": "development-sample"
+ }
+]

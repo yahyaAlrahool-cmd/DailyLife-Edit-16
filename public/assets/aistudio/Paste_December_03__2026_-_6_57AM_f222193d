@@ -1,0 +1,159 @@
+DAILY HOUR: ROUND 2 MASTER PROMPT (5 parts). This REPLACES every earlier Round 2 prompt (Part 1, 1B, 1C, 2, 3, 4, 5). Ignore any earlier version.
+
+=== HOW TO WORK (read first) ===
+This is my existing Daily Hour project with the new Simple Mode UI. Work through PART 1 to PART 5 in order, ONE AT A TIME.
+After each part: run npx tsc --noEmit, npx vitest run, and eslint on the files you touched. Print the real results and a table of every item with CODE-DONE or PARTIAL. Then STOP and write exactly: "PART X DONE. Reply Continue for PART Y." Do NOT start the next part until I reply "Continue".
+If you hit the length limit, end with "CONTINUE FROM: <file>" and wait.
+
+GLOBAL RULES
+- Windows cmd. No database changes. Do not touch drizzle/, db-drafts/, src/server/ (only call the existing tutor functions), src/lib/path/. No git commit. Write COMPLETE files.
+- ALREADY DONE AND WORKING, do not redo or break: route-level redirect from "/", service worker cleanup, Exit/Restart/Resume with confirm dialog, the arrow-key handler, the audio manager singleton, useSpeechRecognition, the 500 ms auto-advance rule. Only move screens onto the new primitives.
+- The session HEADER bar (step pill, AR, Pause, Restart, Fullscreen, Exit) and FOOTER bar (Back, dots, time pill, primary action) keep their current look and behaviour. Only the CONTENT between them changes. The footer must never be clipped.
+- HONESTY: you cannot see pixels. Never mark a visual item DONE. Mark it CODE-DONE and list it under "needs visual check by user".
+- Use the attached design screenshots as the layout reference for each screen. The text spec below is authoritative if an image is missing.
+- NO inner scrollbars inside sessions. Pages Words, Library, Progress may scroll with a dark thin scrollbar only (scrollbar-width thin; scrollbar-color #2b2728 transparent; color-scheme dark on html).
+- Motion: transform and opacity only, 180 to 240 ms, respect reduced motion.
+
+=== PART 1: LAYOUT SYSTEM, SCREENS FROM THE DESIGN, LISTEN TIMELINE, ARABIC ON DEMAND ===
+
+Problems I see now: giant empty cards with tiny text (grammar options, word order, writing boxes), big empty black areas, Pick words shows a full Arabic column, Practice words shows a permanent microphone notice and repeats the word under itself, the footer is cut in some steps, the Listen counter runs about 17 to 20 percent faster than real time, and changing the speed has no effect.
+
+1A INVENTORY (print, then continue). List every file that renders a session step, report, exam, grammar stage, Grammar Lab, Words, Library, Progress page, with wrapper classes and any use of: overflow auto/scroll, max-h, h-screen, min-h-screen, 100vh, 100dvh, fixed heights, sticky, details/summary, flex-1 stretching cards.
+
+1B PRIMITIVES in src/components/simple/stage/
+- StageRoot: position fixed, inset 0, grid rows auto minmax(0,1fr) auto, background #0f0d0e, overflow hidden, color-scheme dark. DEV badge never overlaps it.
+- StageBody: content area, overflow hidden, min-height 0. StageColumns: main + side, grid minmax(0,1fr) / clamp(280px,24vw,380px) from 1024px, align-items START (side panels hug their content, never stretched), single column below 1024px (side content under the main content).
+- FitText / useFitText: ResizeObserver + binary search so a long text block fills its box between a min and a max font size. If it cannot fit at the minimum, paginate with Back/Next and dots. Never scroll.
+- Remove: the scrollable workspace, sticky asides, collapsible details panels, flex-1 stretched card lists (FillList), the cover image column where the design has none.
+Every step renders only inside these primitives.
+
+1C NO-SCROLL GUARD TEST. A vitest test scanning session/stage/step files that FAILS on: overflow-y-auto, overflow-auto, overflow-scroll, max-h-, h-screen, min-h-screen, 100vh, 100dvh (allowed only in StageRoot), sticky, <details. Fix everything it finds. Inside sessions hide scrollbars completely.
+
+1D FILL RULES (use the space well, never waste it)
+- Body height at 1366x768 is about 640px. Main content must use at least 65 percent of it.
+- LONG text (story, subtitles, reading page): FitText between 24px and 56px, line-height 1.5, fills the column.
+- SHORT content (options, forms, one sentence): cards HUG their content. Option rows: min-height 64px, max-height 104px, padding 18px 24px, text clamp(22px, 1.9vw, 34px). The group is centred vertically with a slight upward bias (padding-bottom 6vh). Never glue short content to the top with a huge empty area below, and never stretch 3 or 4 cards to the full height.
+- Text areas (Free writing): 3 rows each, about 120px tall, not full height.
+- Side panels hug content, aligned to the top of the main content.
+- Buttons min-height 48px, font 16 to 18px on large screens. Verify 1366x768, 1280x720, 1920x1080, 1024x768, 820x1180, 390x844: no scrollbar, no clipped footer, no big empty area.
+
+1E SCREENS (follow the design images; content only)
+1. Listening block A "Just listen", B "Type sentence by sentence", C "Read along": cover card on the LEFT (portrait, about 22 percent width, title at the bottom, "A1 · PART 1" label), content on the right. A: centred title "Listen to the whole story", short subtitle, wide waveform, elapsed / total, round play-pause button, speed chips 0.75x / 1x / 1.25x, buttons "Listen again" and "Start typing". The centre panel has NO big card background. B: the sentence typed on the text itself (Part 2 engine), hint line, settings drawer. C: full story paragraph with the active sentence highlighted, new words underlined green.
+2. Step 2 "Listen + subtitles" (design "Listen with subtitles"): ENGLISH ONLY. No Arabic, no AR button, no side panel, no words panel. A control row: Play story, Play sentence, Previous, Next sentence, speed chip, and the pill "Sentence 4 of 13 · 0:31 / 0:54". Below, the whole story as natural text in paragraphs (paragraph breaks from the data, else groups of 3 to 5 sentences), all visible, left aligned, FitText 24 to 56px, line length max about 70 characters. The ACTIVE sentence: white, green underline, faint green tint with rounded corners that wrap across lines (box-decoration-break clone), moving with a 180 ms background transition and NO layout shift (outline or box-shadow only). Other sentences are muted but readable (#a39d9a). Click any sentence to jump to it.
+3. Step 3 "Pick words" (design "Pick your words"): TWO columns only. Left: the story text, FitText, each word is tappable, selected words get a green outline and tint, suggested words (from my 350 / Oxford list) a dashed orange underline. NO Arabic and NO translation anywhere on this screen: I choose the words that need translation myself. Right, stacked and hugging content: "Selected N words" chips, "Suggested for you" chips + "Add all suggested", the legend (Your picks / Suggested). Footer primary action: "Practice these words (n)".
+4. Step 4 "Practice words" (design "Practice a word"): left: "noun · word 1 of 5", the BIG word (clamp(72px,10vw,150px)) with a speaker button, UNDER the word its Arabic meaning in small Tajawal muted (only if a verified or draft meaning exists and AR is ON; otherwise nothing, never repeat the English word), then "Say it" and "Type it" buttons (min-height 56px), then the result line (Pronunciation match 86%). "Type it" means typing directly on the big word (Part 2 engine, no input box). The microphone notice appears ONLY after an error, as one compact box with "Try again" and "Type instead", never clipped. Right: the example sentence cards, English text clamp(22px,1.8vw,32px), a speaker button on each, cards hug content (no stretching). Tapping an English sentence turns it into its Arabic (crossfade 180 ms, same height, no layout shift) and tapping again returns to English. Arabic stays hidden by default.
+5. Reading page (design "Reading · Page 3 of 12"): big text on the left, illustration on the right, footer pill. Tapping any word shows a chip under the text: word + Arabic meaning (if exists and AR is ON).
+6. "Read, then type the phrases" (design): NO cover image and NO input box. The phrase is large (up to 72px), centred with an upward bias, meta line "Phrase 2 of 8 from this page", buttons Replay and Show page. Keep Full story and Settings if they exist, compact.
+7. Step 6 Grammar (design "Grammar mix"): rule chips on top, question line, compact option rows (rule 1D), "Rule reminder" card on the right hugging content. Word order and scramble: answer row + word bank, compact, centred.
+8. Step 7 Free writing (design): 3 question cards, each with a 3-row text area, "Try to use" chips on the right, "Check my answers" in the footer.
+9. Step 8 Free speaking, Stage analysis, Step 9 Final exam (tabs + question + 2x2 options), Exam result, Listening block summary: as in the design images, on the same primitives.
+10. Words, Library, Progress, Plan, Settings, Grammar Lab: keep as they are, only fix scrollbar style and wasted space.
+
+1F LISTEN TIMELINE AND SPEED (real bugs)
+- BUG 1: the counter runs about 17 to 20 percent too fast (30 s shown when 25 to 26 s really passed). Find the cause and report it (likely a fixed-step accumulator, rate applied twice, or the estimate mixed with real time). FIX: use ONE real clock: performance.now() deltas while status is playing. Elapsed = sum of measured real durations of finished sentences (onstart to onend, or audio currentTime) + the real elapsed time of the current sentence. Never accumulate fixed ticks, never multiply real time by the playback rate. Total = measured so far + text estimate for the remaining sentences (words / 2.5 per second, divided by playback rate, plus 300 ms pause per sentence). For real audio files use audio.duration and startMs/endMs.
+- BUG 2: the speed setting must change the reading speed. TTS: utterance.rate = playbackRate (0.75, 1, 1.25). Audio element: playbackRate. If I change the speed while a sentence is playing, restart that sentence at the new speed from its beginning and keep the index. Recompute the estimate immediately.
+- Remove every hard-coded duration (no 180, no 3:00). Display "Sentence 8 of 13 · 0:31 / 0:54" in Listen A and Listen + subtitles; the story splitter and part cards use the same estimate.
+- State machine idle / playing / paused / finished with an explicit index clamped to [0, n-1], driven by audio events (TTS onstart/onend/onboundary, audio timeupdate). The full text is ALWAYS rendered in every state. When finished keep the last sentence highlighted and show Replay and Continue. Gap between sentences is at most 400 ms (default pause 300 ms).
+- DEV panel only: a "Timer check" row with a real stopwatch next to the app counter and the drift in percent, so I can verify against my own timer.
+- Tests with fake timers and mocked Audio/speechSynthesis: after 25 000 ms of playing the displayed elapsed is 25 s plus or minus 300 ms; at speed 1.25 the utterance rate is 1.25; changing the speed restarts the current sentence with the new rate; index never out of range; text visible in every state; progress never above 100 percent.
+
+1G ARABIC ON DEMAND
+- Global setting showArabic (default ON), "AR" toggle in the header of steps where Arabic can appear (Practice words, Reading, Read along, Grammar rule view) and a "Show Arabic" switch in /settings. Instant, no reload. Setting "Show draft Arabic" default ON.
+- NO Arabic in: Listen, Listen + subtitles, Pick words.
+- Arabic on demand in: Practice words (word meaning under the word; tap a sentence to swap), Reading and Read along (tap a word), Words pages, Word detail, Grammar explanations (Part 3).
+- Component TapTranslate: English and Arabic layers in the same grid cell, crossfade (opacity and slight translateY) 180 ms, no layout shift, role="button", aria-pressed, a tiny "ع" hint. Arabic uses Tajawal 500, dir rtl, size about 1.1 times the English.
+- Sources: "verified" (real data files: arMeaning, exampleAr, arabic, titleAr, explanationAr) and "draft" (the data below, in src/content/simple/mock/ar-draft.ts as {sentences, words}; if the file exists, convert and update every import, do not create a second file). Verified beats draft. Draft gets a tiny muted "draft" tag. If neither exists show nothing. NEVER invent Arabic.
+- Tests: toggle hides/shows, tap swaps and returns, verified beats draft, nothing when no Arabic, tag only on draft.
+
+ARABIC DRAFT DATA:
+{
+ "sentences": {
+  "My name is Sam.": "اسمي سام.",
+  "I live in a small town.": "أعيش في بلدة صغيرة.",
+  "Today is my first morning at a new school.": "اليوم هو أول صباح لي في مدرسة جديدة.",
+  "My teacher reads a short story to the class.": "معلمي يقرأ قصة قصيرة للصف.",
+  "We sit in a small room with wide windows.": "نجلس في غرفة صغيرة ذات نوافذ واسعة.",
+  "The story is about a boy and his red kite.": "القصة عن ولد وطائرته الورقية الحمراء.",
+  "Every student opens a fresh notebook on the desk.": "كل طالب يفتح دفتراً جديداً على المكتب.",
+  "We listen closely before we write any word.": "نستمع بانتباه قبل أن نكتب أي كلمة.",
+  "A friendly classmate shares a pen with me.": "زميل ودود يشاركني قلماً.",
+  "I ask a simple question about the red kite.": "أسأل سؤالاً بسيطاً عن الطائرة الورقية الحمراء.",
+  "My teacher smiles and gives a clear answer.": "معلمي يبتسم ويعطي إجابة واضحة.",
+  "Calm sunlight fills the bright room before the break.": "ضوء الشمس الهادئ يملأ الغرفة المضيئة قبل الاستراحة.",
+  "I feel ready to learn every single day.": "أشعر بالاستعداد للتعلم كل يوم."
+ },
+ "words": {
+  "teacher": "معلم", "story": "قصة", "small": "صغير", "morning": "صباح", "school": "مدرسة", "short": "قصير", "class": "صف / فصل", "room": "غرفة", "windows": "نوافذ", "kite": "طائرة ورقية", "classmate": "زميل في الصف", "friendly": "ودود", "question": "سؤال", "answer": "إجابة", "calm": "هادئ", "listen": "يستمع", "write": "يكتب", "read": "يقرأ", "smile": "يبتسم", "share": "يشارك", "learn": "يتعلم", "notebook": "دفتر", "desk": "مكتب", "fresh": "جديد / طازج", "bright": "مضيء", "break": "استراحة", "ready": "جاهز", "simple": "بسيط", "clear": "واضح", "wide": "واسع", "friend": "صديق", "take": "يأخذ", "include": "يشمل", "student": "طالب", "boy": "ولد", "pen": "قلم", "sunlight": "ضوء الشمس", "town": "بلدة", "name": "اسم"
+ }
+}
+
+1H FINISH. Print: the inventory with each file MIGRATED or NOT NEEDED, the root cause of the fast counter, the root cause of the clipped footer, the table for 1B to 1G, the "needs visual check by user" list, real tsc/vitest/eslint results, and my hand-test steps at 1366x768 (Listen + subtitles, Pick words, Practice words, a grammar question). Do not commit.
+Then STOP: "PART 1 DONE. Reply Continue for PART 2."
+
+=== PART 2: TYPE ON THE TEXT, DRAG AND DROP ===
+
+2A TYPING ON THE TEXT ITSELF (no input box anywhere)
+Remove every visible input box in typing places: Read + type phrases, Listening B/C, word typing ("Type it" in Practice words and My Words), Grammar "type the answer". Typing happens ON the displayed text. The page is active as soon as it opens, no click needed.
+Behaviour:
+- Correct characters turn GREEN (accent green). The not-yet-typed text stays muted grey. The current position is shown by a thin blinking accent-green caret line (CSS only). The next expected character is NOT red. Red means only a mistake.
+- A wrong key (letter, digit, punctuation or space) is ACCEPTED into the buffer and shown RED inline at the caret. After the first mistake, every following key is also red (even if it happens to match) until I delete back with Backspace to the correct position. No limit: 1000 wrong keys are all red and all counted. Show red characters inline; if they exceed the space show the last 30 plus a red "+N" counter. Backspace removes one character at a time. Only when the buffer matches the target exactly does the phrase complete.
+- Lenient rules stay: case-insensitive, end punctuation optional, apostrophe variants equal, multiple spaces collapse. Enter moves on when complete. The 500 ms auto-advance after completion stays. A small red shake (200 ms) on the first wrong key.
+- NON-ENGLISH KEYBOARD: if the typed character is not in the allowed set (printable Basic Latin, digits, normal punctuation and curly apostrophes and quotes), ignore the key completely (nothing is added), show a small non-blocking toast "Type in English. Switch your keyboard language." that fades after 2 s. The screen never freezes. When I switch back to English, typing works as above.
+- Implementation: a window-level keydown handler while the typing view is active (ignore Ctrl/Alt/Meta combos and arrows, and keys while a real input elsewhere is focused; preventDefault for Space and printable keys). For phones and tablets use ONE visually hidden input (opacity 0, 1px, autocapitalize off, autocorrect off, spellcheck false, inputMode text, enterKeyHint next) focused on open and on tap, processing beforeinput/input and composition events. Hint "Tap the text to open the keyboard" only on touch until the keyboard is open.
+- Performance: memoised span per character; a keystroke must not re-render the page; feedback in the same frame.
+- Keep Hint, Replay, Show page, Full story, Settings and the accuracy counter.
+- Pure matcher with tests: correct char, wrong char turns the rest red, backspace to the correct position, 1000 wrong keys then recovery, leniency, apostrophes, multi-space, non-English char ignored, completion.
+
+2B SENTENCE BUILDING: DRAG AND DROP (plus tap)
+In "Arrange the words" and the letter scramble: drag and drop, tap stays as a second method.
+- Pointer Events (mouse, touch, pen), no library. touch-action none only on chips. I can drag from the bank into the answer row, drop between words (others slide apart), move a placed word to another slot, and drag it back to the bank. I can change any or all words before checking.
+- Feel: the chip lifts (scale 1.05, soft shadow, tilt 2 degrees), a placeholder gap shows the landing spot, others move with a FLIP transform transition (180 to 220 ms ease-out), the dropped chip settles in 150 ms. Only transform and opacity. Auto-scroll near edges is not needed (no scrolling); instead keep the bank wrapping. Escape cancels. The dragged chip follows the pointer through requestAnimationFrame writing to the style via ref (no setState per move).
+- Keyboard: focus a chip, Space/Enter picks up, Arrow keys move, Space/Enter drops, Escape cancels; aria-live announcements.
+- Buttons Check, Reset, Undo last. After Check show the correct sentence in GREEN and my sentence with wrong words in RED (full explanations come in Part 3).
+- Tests for the reorder logic (insert, move, remove, check).
+
+2C FINISH with the table, results, hand-test steps (type on a phone-size viewport, switch to an Arabic keyboard and type, make 20 mistakes then Backspace back, drag with mouse and touch emulation). Do not commit.
+Then STOP: "PART 2 DONE. Reply Continue for PART 3A."
+
+=== PART 3: EXPLANATIONS, MISTAKES BANK, WORD PAGES (do 3A, STOP, 3B, STOP, 3C, STOP) ===
+Plain code only (no AI) for everything here.
+
+3A EXPLAIN EVERY WRONG ANSWER SIMPLY AND CORRECTLY
+Bug today: after a wrong answer the screen shows the general rule summary and the correct answer in red.
+For EVERY auto-scored item (grammar items, Grammar Lab, grammar mix, word quiz, exam, listening comprehension, order words, scramble, fill the gap, fix the error, typing with errors) show after a wrong answer a feedback panel with 4 short parts: (1) "Your answer: X" in RED, (2) "Correct: Y" in GREEN, (3) "Why:" one or two very simple sentences in plain English (A1/A2 words) explaining why mine is wrong and why the correct one is right, (4) a one-line tip or pattern. If a verified or draft Arabic explanation exists show a short Arabic line under the English (respects the AR toggle and TapTranslate). The rule summary is only behind a "Review the rule" link.
+- Authored items: every distractor carries its own whyWrong; validate with zod; the loader rejects items without it with a dev warning.
+- Generated items: explainers in src/lib/simple/explain/ (one file per group, registry by ruleId), each takes {ruleId, prompt, userAnswer, correctAnswer, itemType, context} and returns {why, tip, patternTag}. Cover: Rule 1 parts of speech (which part of speech the word is and why); 2 subject pronouns (he man/boy, she woman/girl, it things/animals, they more than one); 3 prepositions (in months/years/seasons/parts of the day/cities/countries; on days/dates/surfaces; at clock times/points/"at night"; place: in a room/city, on a table/street, at a place/point); 4 singular and plural (-s, -es after s/x/z/ch/sh, consonant+y to -ies, irregulars man/men, child/children, foot/feet, person/people with the specific word); 5 a/an/the (consonant or vowel SOUND: an hour, a university; the for known or unique things); 6 adjectives (before the noun, no plural -s, after be); 7 adverbs (-ly after a verb, good vs well, fast/hard); 8 sentence structure (subject + verb + object, my wrong order next to the right one); 9 present simple (he/she/it needs -s/-es; do/does + base verb); 10 past simple (-ed, irregular table, did + base verb); 11 future simple (will + base verb); 12 present continuous (am/is/are + verb-ing); 13 past continuous (was for I/he/she/it, were for you/we/they); 14 future continuous (will be + verb-ing); 15 helping verbs (be, do, have); 16 question words (who person, what thing, where place, when time, why reason, how way, which choice, whose owner, how many/how much); 17 making questions (helping verb, subject, base verb, wrong order beside the right one). Also fill the gap with a wrong option, scramble (missing or extra letters), word quiz (meaning of the word I chose vs the correct word, English first, Arabic when available).
+- FALLBACK: if no explainer matches ruleId and itemType, show Your answer (red), Correct (green), the line "Check the rule", and the "Review the rule" link; log a dev warning with ruleId and itemType; NEVER show the generic rule summary as an explanation.
+- The rule numbers and titles must match the project's real grammar-rules data. If a title differs from my list, follow the project's data and tell me the differences.
+- Pronunciation with a low score: show unrecognised words and play the correct audio. Typing with 3 or more errors: show the mistaken characters and the most mistyped words. Exam result lists each wrong question with the same panel.
+- Tests: one per explainer group with at least 3 right pairs each.
+Then STOP: "PART 3A DONE. Reply Continue for PART 3B."
+
+3B MISTAKES BANK
+Route /mistakes ("Mistakes" in the side menu with a count badge; under More on mobile). Every wrong answer anywhere is saved automatically: kind (grammar, wordQuiz, exam, listening, order, scramble, typing, pronunciation), ruleId, wordId or word, item snapshot (replayable), my wrong answer, the correct answer, the explanation shown, source ("Stage 3 · Step 6 · Grammar"), times wrong, last wrong date, status (Open, Improving, Fixed), its own FSRS card through the existing wrapper. Repeats merge and increment the counter. Extend SimpleStore with listMistakes, upsertMistake, removeMistake (local adapter).
+- Page: filters All/Open/Improving/Fixed, group by rule or kind, search, a count per rule (weakest rules). Each card: question, my answer, correct answer, explanation, times wrong. Four actions: "Explain the rule", "Practice similar sentences" (plain code makes 5 to 8 new items from the same rule), "Practice this word", "Build the sentence" (drag and drop).
+- "Practice my mistakes" session of 10, 20 or 30 items (Open and Improving first, weighted by times wrong and FSRS due), same fullscreen shell with Exit and Restart (with confirm). Correct moves to Improving; 2 correct in a row on different days moves to Fixed; a new wrong moves back to Open.
+- After each stage report show "New mistakes from this stage: N" linking to /mistakes.
+- Tests: merge, status transitions, weighting.
+Then STOP: "PART 3B DONE. Reply Continue for PART 3C."
+
+3C WORD DETAIL PAGES (Oxford list and the 350 list)
+- Clicking ANY word in /words (Oxford or 350) opens a word detail (side drawer sliding 240 ms on desktop, full page on mobile): word, part of speech, level or section, audio, meaning, examples, and actions Add to My Words (source "Found in: Words · Oxford" or "Words · 350 list"), Listen, Say it, Type it, Quiz me. Use the SAME WordPractice component as My Words (no duplicate). The 350 list behaves exactly like Oxford. The same detail opens from My Words, from tapping a word in any text, and from the Mistakes bank.
+- Meaning: Arabic from verified/draft data (toggle respected, TapTranslate style). English meaning: first reuse the existing Dictionary lookup in the project through an adapter in src/lib/simple/dictionary.ts; if none exists show example sentences from my stories containing the word and a "Look up online" button using api.dictionaryapi.dev (no key), cached in localStorage, source label "online dictionary", clean offline and not-found states. A normal fetch, not AI.
+- Quick filters: search box, level chip (Oxford), section chip (350). Keep windowed rendering.
+- Tests: adding records the right source; the dictionary adapter returns cached results offline.
+Then STOP: "PART 3C DONE. Reply Continue for PART 4."
+
+=== PART 4: TRACK MY ACTIVITY AND END-OF-DAY EVALUATION ===
+4A ACTIVITY TRACKER (local, plain code). src/lib/simple/activity/ event logger: session start/end/pause/resume/exit/restart, step start/end, active time (excluding paused, hidden tab, idle over 30 s), each answered item (correct or wrong, time, type, ruleId or wordId), typing phrases (accuracy, WPM, errors), words picked/added/practiced, pronunciation scores, listening seconds, reading pages, writing (words, questions), speaking (seconds, transcript words), exams (score per skill), mistakes created/improved/fixed, pages visited (route + seconds), library stories opened, grammar lab sessions. Extend SimpleStore: appendActivity, listActivity(dayKey), saveDailyAggregate, getDailyAggregate. Keep raw events 30 days, daily aggregates 365 days, prune on startup. Writes batched and debounced (about 500 ms) with requestIdleCallback, never slowing typing or transitions. The day ends at 04:00 local (setting "Day starts at"). Everything stays local; /settings has "Export my data (JSON)" and "Delete activity history" (with confirm).
+4B TODAY PAGE AND END-OF-DAY REPORT. Route /progress/today plus a "Today" card on /progress and /learn: active minutes vs goal (ring), stages, steps, items answered with accuracy, words learned/practiced/added, grammar rules with accuracy, typing accuracy and WPM, writing words, speaking minutes, mistakes created/improved/fixed, streak. END-OF-DAY REPORT at /progress/day/$dayKey (also past days): goal result (reached, partly, not reached, with minutes) and a one-line verdict; time per area as bars; accuracy per skill and per rule; best 3 strengths and worst 3 weak spots (name the words, rules, sentences); comparison with yesterday and my 7-day average (arrows with numbers); what improved and what needs work; "Tomorrow" suggestions from plain code (review N due words, practice rule X, redo mistakes of kind Y, a suggested goal); a timeline per hour. A "Finish my day" button always visible on /learn and /progress/today; a non-blocking card when I reach my goal or after 45 minutes of inactivity after studying. The report is saved as a daily aggregate and reopenable. Optional "Ask the tutor for a short note": exactly ONE call through the existing tutor function with the aggregate summary only, respecting DEFAULT_AI_DAILY_LIMIT and the fallback "Tutor resting, continue with prepared exercises". The plain report must be complete without it. /progress also shows the last 7 and 30 days as plain SVG/CSS charts (no chart library).
+4C TESTS: aggregation, 04:00 boundary, idle/hidden exclusion, active time, goal verdict, comparison, suggestion generator, pruning, export format.
+Finish with the table, results and hand-test steps (study a few minutes, answer some wrong, open /progress/today, Finish my day). Do not commit.
+Then STOP and write: "PART 4 DONE. COMMIT your work now, test everything, then reply Continue for PART 5."
+
+=== PART 5: REMOVE THE OLD SITE, KEEP EVERY NEW FEATURE ===
+I rely only on the new Simple Mode UI. Remove the old interface completely. Do not remove any feature of the new interface. Do not break anything the new UI depends on. Rules: no DB changes; do not touch drizzle/, db-drafts/ or the tutor server functions; do not delete engines, services, schemas or tests the new UI uses (src/lib/path/* such as fsrs, scheduler, ai-quota, placement, readability, word-family, shadowing; src/services/learningPath*.ts; src/lib/path-mock.ts; the tutor functions).
+STEP A AUDIT (print first, then continue): a migration table of EVERY old route, page, component, nav item and feature (for example /path, /path/stage/*, /session, /today, Review, Dictionary, old Words, old Progress, placement test, Learning Path page, orange AppShell, light/dark toggle, DevPathPanel, More menu items, /tutor, /library, /progress, /plan, /settings, login and sign-out) with columns: old item | what it did | equivalent in the new UI | action (DELETE / PORT / KEEP-DEV-ONLY). New UI covers it: DELETE. Useful feature I would lose: PORT it with the new design (Dictionary becomes search and word detail inside /words; old Review becomes Words "Review due words" and /mistakes; the placement test becomes an optional "Find my level" card on /learn/level using the existing placement engine if it works with the mock content, otherwise keep the engine and list it as pending). /tutor must keep working exactly as before. Developer tools (/dev/review, /tools/stories, the DEV panel) stay hidden from normal navigation, reachable by URL and from the DEV panel.
+STEP B REMOVE AND REWIRE: delete the old UI (old routes, AppShell and orange theme styles, old pages and components used only by them, old nav items, More → Advanced path, ?classic=1 leftovers, the old light/dark toggle if the new shell does not use it). The Simple shell becomes the ONLY shell. Old URLs (/path, /path/*, /session, /today, /review, /dictionary) redirect at ROUTE level to the closest new route. Keep the DEV auth bypass, mock client and feature flags working. Login and sign-out use the new styling and still work. Remove dead dependencies, unused styles, assets and tests that belonged only to the old UI (for example path-dashboard.test.tsx if it tests the removed page); keep tests for engines and services that stay. Regenerate the route tree if needed and leave no references to deleted files. The app boots with no console errors, "/" opens /learn with no flash of old UI, every Simple route works.
+STEP C VERIFY: print the migration table with final state, the deleted files (count and names), the ported features, tsc, npm run build, vitest, eslint on touched files, a smoke test of every Simple route and every redirect, a grep proving no import of a deleted file remains, and a short hand-test list. Do not commit.
+Then STOP: "PART 5 DONE."
