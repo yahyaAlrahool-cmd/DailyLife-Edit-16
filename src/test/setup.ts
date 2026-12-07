@@ -1,4 +1,10 @@
 import "@testing-library/jest-dom/vitest";
+import { afterEach } from "vitest";
+import { resetSafeAudioStateForTests } from "@/lib/simple/audio/safe-start";
+
+afterEach(() => {
+  resetSafeAudioStateForTests();
+});
 
 Object.defineProperty(window, "scrollTo", {
   writable: true,

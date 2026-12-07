@@ -556,6 +556,104 @@
   animation: dh-read-timer-in 150ms var(--ease-out) both;
 }
 
+@keyframes dh-read-timer-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale3d(0.96, 0.96, 1);
+  }
+}
+
+.dh-read-timer-pill[data-timer-exiting="true"] {
+  animation: dh-read-timer-out 700ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.dh-read-timer-layer {
+  transition: opacity 180ms var(--ease-out);
+}
+
+.dh-read-timer-time-overlay::after {
+  content: attr(data-time);
+}
+
+@keyframes dh-read-icon-in {
+  from {
+    opacity: 0;
+    transform: scale3d(0.85, 0.85, 1);
+  }
+  to {
+    opacity: 1;
+    transform: scale3d(1, 1, 1);
+  }
+}
+
+.dh-read-icon-in {
+  animation: dh-read-icon-in 220ms var(--ease-out) both;
+}
+
+@keyframes dh-read-choice-left-in {
+  from {
+    opacity: 0;
+    transform: translate3d(88px, 0, 0) scale3d(0.75, 0.75, 1);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+}
+
+@keyframes dh-read-choice-right-in {
+  from {
+    opacity: 0;
+    transform: translate3d(-88px, 0, 0) scale3d(0.75, 0.75, 1);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+}
+
+@keyframes dh-read-choice-left-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(88px, 0, 0) scale3d(0.75, 0.75, 1);
+  }
+}
+
+@keyframes dh-read-choice-right-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(-88px, 0, 0) scale3d(0.75, 0.75, 1);
+  }
+}
+
+.dh-read-choice-left {
+  animation: dh-read-choice-left-in 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.dh-read-choice-right {
+  animation: dh-read-choice-right-in 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.dh-read-choice-left[data-closing="true"] {
+  animation: dh-read-choice-left-out 320ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.dh-read-choice-right[data-closing="true"] {
+  animation: dh-read-choice-right-out 320ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 /* Reduced motion: "reduce" OR ("device" + OS prefers-reduced-motion).
    Never affects data-motion="always". Uses 150ms opacity cross-fade only. */
 .dh-simple[data-motion="reduce"] *,
@@ -573,9 +671,23 @@
 .dh-simple[data-motion="reduce"] .dh-word-exit-fade,
 .dh-simple[data-motion="reduce"] .dh-ar-reveal,
 .dh-simple[data-motion="reduce"] .dh-match-pct-reveal,
-.dh-simple[data-motion="reduce"] .dh-read-timer-pill {
+.dh-simple[data-motion="reduce"] .dh-read-timer-pill,
+.dh-simple[data-motion="reduce"] .dh-read-icon-in,
+.dh-simple[data-motion="reduce"] .dh-read-choice-left,
+.dh-simple[data-motion="reduce"] .dh-read-choice-right {
   animation: dh-route-fade 150ms ease both !important;
   transform: none !important;
+}
+
+.dh-simple[data-motion="reduce"] .dh-read-timer-pill[data-timer-exiting="true"],
+.dh-simple[data-motion="reduce"] .dh-read-choice-left[data-closing="true"],
+.dh-simple[data-motion="reduce"] .dh-read-choice-right[data-closing="true"] {
+  animation: dh-write-fade-out 150ms ease forwards !important;
+  transform: none !important;
+}
+
+.dh-simple[data-motion="reduce"] .dh-read-timer-layer {
+  transition: opacity 150ms ease !important;
 }
 
 .dh-simple[data-motion="reduce"] .dh-mic-pulse::after {
@@ -691,9 +803,23 @@
   .dh-simple[data-motion="device"] .dh-word-exit-fade,
   .dh-simple[data-motion="device"] .dh-ar-reveal,
   .dh-simple[data-motion="device"] .dh-match-pct-reveal,
-  .dh-simple[data-motion="device"] .dh-read-timer-pill {
+  .dh-simple[data-motion="device"] .dh-read-timer-pill,
+  .dh-simple[data-motion="device"] .dh-read-icon-in,
+  .dh-simple[data-motion="device"] .dh-read-choice-left,
+  .dh-simple[data-motion="device"] .dh-read-choice-right {
     animation: dh-route-fade 150ms ease both !important;
     transform: none !important;
+  }
+
+  .dh-simple[data-motion="device"] .dh-read-timer-pill[data-timer-exiting="true"],
+  .dh-simple[data-motion="device"] .dh-read-choice-left[data-closing="true"],
+  .dh-simple[data-motion="device"] .dh-read-choice-right[data-closing="true"] {
+    animation: dh-write-fade-out 150ms ease forwards !important;
+    transform: none !important;
+  }
+
+  .dh-simple[data-motion="device"] .dh-read-timer-layer {
+    transition: opacity 150ms ease !important;
   }
 
   .dh-simple[data-motion="device"] .dh-mic-pulse::after {

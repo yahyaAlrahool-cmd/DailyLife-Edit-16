@@ -538,6 +538,7 @@ describe("STEP 1 LISTEN PAGE POLISH: minimal layout, waveform scrub/swipe, speed
     expect(spoken).toHaveLength(1);
     ttsCtrl.seekToMediaMs(22_000);
     expect(cancel).toHaveBeenCalled();
+    vi.advanceTimersByTime(60);
     expect(spoken.length).toBeGreaterThanOrEqual(2);
     expect(ttsCtrl.getSnapshot().status).toBe("playing");
     expect(ttsCtrl.getSnapshot().elapsedMs).toBe(22_000);

@@ -47,7 +47,6 @@ import {
 } from "@/lib/simple/fullscreen";
 import { findGrammarRule, getGrammarStageNode } from "@/lib/simple/grammar-path";
 import { buildStageReport } from "@/lib/simple/report-aggregator";
-import { deleteReadingAttempt } from "@/lib/simple/reading-recorder";
 import { UI_STRINGS, pickUi } from "@/content/simple/ui-strings";
 import { SimpleConfirmDialog } from "@/components/simple/SimpleConfirmDialog";
 import {
@@ -652,9 +651,6 @@ export function StageSessionPage({ stageId, initialStep }: StageSessionPageProps
       step: sessionRef.current.currentStep,
       reason: "step",
     });
-    if (sessionRef.current.currentStep === 6) {
-      void deleteReadingAttempt(stageId);
-    }
     setConfirmRestartOpen(false);
     setShowingStageAnalysis(false);
     setSession((prev) => {
@@ -701,7 +697,6 @@ export function StageSessionPage({ stageId, initialStep }: StageSessionPageProps
 
   const handleRestartWholeStage = useCallback(() => {
     audioManager.stop();
-    void deleteReadingAttempt(stageId);
     logActivity({
       type: "session_restart",
       area: "other",

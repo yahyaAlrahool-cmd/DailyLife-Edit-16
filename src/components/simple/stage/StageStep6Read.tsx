@@ -9,6 +9,7 @@ import {
 } from "react";
 import type { StoryPart } from "@/lib/simple/schemas";
 import { audioManager } from "@/lib/simple/audio/audio-manager";
+import { safeCancelSynth } from "@/lib/simple/audio/safe-start";
 import {
   DEFAULT_PICK_COLUMN_WIDTH_PX,
   TEXT_SIZE_DEFAULT_LEVEL,
@@ -20,6 +21,10 @@ import {
 import {
   checkMicAvailability,
   createReadingRecorder,
+  evaluateReadingAttempt,
+  getReadingHistory,
+  saveSuccessfulReadingAttempt,
+  type ReadingAttempt,
   type ReadingRecorder,
 } from "@/lib/simple/reading-recorder";
 import { useSimpleStoreActions, useSimpleStoreSelector } from "@/lib/simple/store/useSimpleStore";
@@ -27,11 +32,93 @@ import { useRegisterSessionFooter } from "@/components/simple/SessionWorkspaceCo
 
 const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
+export const RESULT_TIMER_HOLD_MS = 3000;
+export const RESULT_TIMER_EXIT_MS = 700;
+export const CHOICE_SPLIT_ANIM_MS = 320;
+export const REDUCED_MOTION_MS = 150;
+
+export type Step6CircleState = "idle" | "recording" | "success" | "failed" | "choice";
+export type Step6TimerState = "recording" | "success" | "failed";
+export type Step6TimerPhase = "hidden" | "recording" | "result-hold" | "result-exiting";
+
 function formatZeroPaddedMmSs(totalSeconds: number): string {
   const clamped = Math.max(0, Math.floor(totalSeconds));
   const mins = Math.floor(clamped / 60);
   const secs = clamped % 60;
   return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+function isReducedMotionActive(rootEl: HTMLElement | null): boolean {
+  const simpleRoot = rootEl?.closest(".dh-simple") ?? document.querySelector(".dh-simple");
+  const mode = simpleRoot?.getAttribute("data-motion");
+  if (mode === "reduce") return true;
+  if (mode === "always") return false;
+  if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+  return false;
+}
+
+function cancelAllSpeech(): void {
+  audioManager.stop();
+  if (typeof window !== "undefined" && "speechSynthesis" in window) {
+    try {
+      safeCancelSynth(window.speechSynthesis as unknown as never);
+    } catch {
+      // ignore speechSynthesis cancel errors in restricted environments
+    }
+  }
+}
+
+function Step6CheckSvg({
+  strokeColor = "#06231a",
+  strokeWidth = 6,
+  className = "",
+}: {
+  strokeColor?: string;
+  strokeWidth?: number;
+  className?: string;
+}) {
+  return (
+    <svg viewBox="0 0 60 60" fill="none" aria-hidden="true" className={className}>
+      <path
+        d="M15 31.5L25 41.5L45 19.5"
+        stroke={strokeColor}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function Step6RedoSvg({
+  strokeColor = "#06231a",
+  strokeWidth = 5,
+  className = "",
+}: {
+  strokeColor?: string;
+  strokeWidth?: number;
+  className?: string;
+}) {
+  return (
+    <svg viewBox="0 0 60 60" fill="none" aria-hidden="true" className={className}>
+      <path
+        d="M42.6 34.8A13.6 13.6 0 1 1 39.8 20.4"
+        stroke={strokeColor}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M40.8 13.6L40.4 21.4L32.6 21"
+        stroke={strokeColor}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
 }
 
 interface StageStep6ReadProps {
@@ -41,17 +128,6 @@ interface StageStep6ReadProps {
   onChangeTextSizeLevel?: (nextLevel: number) => void;
   onBackStep?: () => void;
   onCompleteStep: () => void;
-}
-
-function cancelAllSpeech(): void {
-  audioManager.stop();
-  if (typeof window !== "undefined" && "speechSynthesis" in window) {
-    try {
-      window.speechSynthesis?.cancel();
-    } catch {
-      // ignore speechSynthesis cancel errors in restricted environments
-    }
-  }
 }
 
 export function StageStep6Read({
@@ -84,9 +160,16 @@ export function StageStep6Read({
   );
 
   const paragraphs = useMemo(() => buildStoryParagraphs(story), [story]);
+  const fullStoryText = useMemo(() => paragraphs.map((p) => p.text).join(" "), [paragraphs]);
 
-  const [isRecording, setIsRecording] = useState(false);
+  const [circleState, setCircleState] = useState<Step6CircleState>("idle");
+  const [hasPriorSuccess, setHasPriorSuccess] = useState(false);
+  const [choiceClosing, setChoiceClosing] = useState(false);
+
+  const [timerPhase, setTimerPhase] = useState<Step6TimerPhase>("hidden");
+  const [timerState, setTimerState] = useState<Step6TimerState>("recording");
   const [elapsedMs, setElapsedMs] = useState(0);
+
   const [micUnavailable, setMicUnavailable] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
 
@@ -94,14 +177,24 @@ export function StageStep6Read({
   const scrollZoneRef = useRef<HTMLDivElement | null>(null);
   const columnRef = useRef<HTMLDivElement | null>(null);
   const circleBtnRef = useRef<HTMLButtonElement | null>(null);
+  const choiceContainerRef = useRef<HTMLDivElement | null>(null);
 
   const mountedRef = useRef(true);
+  const hasInteractedRef = useRef(false);
   const recorderRef = useRef<ReadingRecorder | null>(null);
   const displayIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const resultHoldTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const resultExitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const choiceCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const transitionLockRef = useRef(false);
   const advancingRef = useRef(false);
-  const isRecordingRef = useRef(isRecording);
-  isRecordingRef.current = isRecording;
+  const circleStateRef = useRef(circleState);
+  circleStateRef.current = circleState;
+  const hasPriorSuccessRef = useRef(hasPriorSuccess);
+  hasPriorSuccessRef.current = hasPriorSuccess;
+  const choiceClosingRef = useRef(choiceClosing);
+  choiceClosingRef.current = choiceClosing;
   const sessionPausedRef = useRef(sessionPaused);
   sessionPausedRef.current = sessionPaused;
 
@@ -112,6 +205,46 @@ export function StageStep6Read({
     }
   }, []);
 
+  const clearResultTimers = useCallback(() => {
+    if (resultHoldTimerRef.current !== null) {
+      clearTimeout(resultHoldTimerRef.current);
+      resultHoldTimerRef.current = null;
+    }
+    if (resultExitTimerRef.current !== null) {
+      clearTimeout(resultExitTimerRef.current);
+      resultExitTimerRef.current = null;
+    }
+  }, []);
+
+  const clearChoiceTimer = useCallback(() => {
+    if (choiceCloseTimerRef.current !== null) {
+      clearTimeout(choiceCloseTimerRef.current);
+      choiceCloseTimerRef.current = null;
+    }
+  }, []);
+
+  const hideResultTimerImmediately = useCallback(() => {
+    clearResultTimers();
+    setTimerPhase("hidden");
+  }, [clearResultTimers]);
+
+  const scheduleResultTimerDismissal = useCallback(() => {
+    clearResultTimers();
+    const reduced = isReducedMotionActive(rootRef.current);
+    const exitMs = reduced ? REDUCED_MOTION_MS : RESULT_TIMER_EXIT_MS;
+
+    resultHoldTimerRef.current = setTimeout(() => {
+      resultHoldTimerRef.current = null;
+      if (!mountedRef.current) return;
+      setTimerPhase("result-exiting");
+      resultExitTimerRef.current = setTimeout(() => {
+        resultExitTimerRef.current = null;
+        if (!mountedRef.current) return;
+        setTimerPhase("hidden");
+      }, exitMs);
+    }, RESULT_TIMER_HOLD_MS);
+  }, [clearResultTimers]);
+
   const startDisplayInterval = useCallback(() => {
     clearDisplayInterval();
     displayIntervalRef.current = setInterval(() => {
@@ -121,9 +254,50 @@ export function StageStep6Read({
     }, 200);
   }, [clearDisplayInterval]);
 
-  // Cancel any prior TTS/audio on mount and dispose everything cleanly on unmount
+  const processCompletedAttempt = useCallback(
+    async (attempt: ReadingAttempt | null, options?: { skipResultUi?: boolean }) => {
+      if (!attempt) {
+        if (mountedRef.current && !options?.skipResultUi) {
+          setCircleState("failed");
+          setTimerState("failed");
+          setElapsedMs(0);
+          setTimerPhase("result-hold");
+          scheduleResultTimerDismissal();
+        }
+        return;
+      }
+
+      const evaluation = evaluateReadingAttempt(attempt, fullStoryText);
+      if (evaluation.ok) {
+        await saveSuccessfulReadingAttempt({
+          attempt,
+          wordCount: evaluation.storyWordCount,
+          wpm: evaluation.wpm,
+          recognizedRatio: evaluation.recognizedRatio,
+        });
+      }
+
+      if (!mountedRef.current || options?.skipResultUi) return;
+
+      setElapsedMs(attempt.durationMs);
+      if (evaluation.ok) {
+        setHasPriorSuccess(true);
+        setCircleState("success");
+        setTimerState("success");
+      } else {
+        setCircleState("failed");
+        setTimerState("failed");
+      }
+      setTimerPhase("result-hold");
+      scheduleResultTimerDismissal();
+    },
+    [fullStoryText, scheduleResultTimerDismissal],
+  );
+
+  // Cancel any prior TTS/audio on mount, check mic & prior success history, and clean up all resources on unmount
   useEffect(() => {
     mountedRef.current = true;
+    hasInteractedRef.current = false;
     cancelAllSpeech();
 
     void checkMicAvailability().then((status) => {
@@ -133,16 +307,26 @@ export function StageStep6Read({
       }
     });
 
+    void getReadingHistory(story.id).then((history) => {
+      if (!mountedRef.current) return;
+      if (history.length > 0 && !hasInteractedRef.current && circleStateRef.current === "idle") {
+        setHasPriorSuccess(true);
+        setCircleState("success");
+      }
+    });
+
     return () => {
       mountedRef.current = false;
       clearDisplayInterval();
+      clearResultTimers();
+      clearChoiceTimer();
       if (recorderRef.current) {
         recorderRef.current.dispose();
         recorderRef.current = null;
       }
       cancelAllSpeech();
     };
-  }, [clearDisplayInterval]);
+  }, [clearChoiceTimer, clearDisplayInterval, clearResultTimers, story.id]);
 
   // Re-check justify last-line alignment on mount, resize, or Aa text size change
   useIsomorphicLayoutEffect(() => {
@@ -247,14 +431,18 @@ export function StageStep6Read({
   const startRecording = useCallback(async () => {
     if (
       transitionLockRef.current ||
-      isRecordingRef.current ||
+      circleStateRef.current === "recording" ||
       micUnavailable ||
       sessionPausedRef.current
     ) {
       return;
     }
+    hasInteractedRef.current = true;
     transitionLockRef.current = true;
     setIsBusy(true);
+    clearChoiceTimer();
+    setChoiceClosing(false);
+    hideResultTimerImmediately();
     cancelAllSpeech();
 
     const recorder = createReadingRecorder({
@@ -264,15 +452,13 @@ export function StageStep6Read({
           setMicUnavailable(true);
         }
       },
-      onAutoStop: () => {
+      onAutoStop: (attempt) => {
         clearDisplayInterval();
         if (recorderRef.current === recorder) {
           recorderRef.current = null;
         }
-        if (mountedRef.current) {
-          setIsRecording(false);
-          setElapsedMs(0);
-        }
+        recorder.dispose();
+        void processCompletedAttempt(attempt);
       },
     });
     recorderRef.current = recorder;
@@ -297,8 +483,10 @@ export function StageStep6Read({
       return;
     }
 
-    setIsRecording(true);
+    setCircleState("recording");
+    setTimerState("recording");
     setElapsedMs(0);
+    setTimerPhase("recording");
 
     if (sessionPausedRef.current) {
       recorder.pause();
@@ -308,39 +496,104 @@ export function StageStep6Read({
 
     transitionLockRef.current = false;
     setIsBusy(false);
-  }, [clearDisplayInterval, micUnavailable, startDisplayInterval, story.id]);
+  }, [
+    clearChoiceTimer,
+    clearDisplayInterval,
+    hideResultTimerImmediately,
+    micUnavailable,
+    processCompletedAttempt,
+    startDisplayInterval,
+    story.id,
+  ]);
 
-  const stopRecording = useCallback(async () => {
-    const recorder = recorderRef.current;
-    if (!recorder || transitionLockRef.current) return;
+  const stopRecording = useCallback(
+    async (options?: { skipResultUi?: boolean }) => {
+      const recorder = recorderRef.current;
+      if (!recorder || transitionLockRef.current) return;
 
-    transitionLockRef.current = true;
-    setIsBusy(true);
-    clearDisplayInterval();
+      transitionLockRef.current = true;
+      setIsBusy(true);
+      clearDisplayInterval();
 
-    try {
-      await recorder.stop();
-    } finally {
-      recorder.dispose();
-      if (recorderRef.current === recorder) {
-        recorderRef.current = null;
+      let attempt: ReadingAttempt | null = null;
+      try {
+        attempt = await recorder.stop();
+      } finally {
+        recorder.dispose();
+        if (recorderRef.current === recorder) {
+          recorderRef.current = null;
+        }
+        if (mountedRef.current) {
+          setIsBusy(false);
+        }
+        transitionLockRef.current = false;
       }
-      if (mountedRef.current) {
-        setIsRecording(false);
-        setElapsedMs(0);
-        setIsBusy(false);
-      }
-      transitionLockRef.current = false;
-    }
-  }, [clearDisplayInterval]);
 
-  const handleCircleClick = useCallback(async () => {
-    if (isRecordingRef.current) {
+      await processCompletedAttempt(attempt, options);
+    },
+    [clearDisplayInterval, processCompletedAttempt],
+  );
+
+  const closeChoiceToSuccess = useCallback(() => {
+    if (circleStateRef.current !== "choice" || choiceClosingRef.current) return;
+    clearChoiceTimer();
+    const reduced = isReducedMotionActive(rootRef.current);
+    const closeMs = reduced ? REDUCED_MOTION_MS : CHOICE_SPLIT_ANIM_MS;
+    setChoiceClosing(true);
+    choiceCloseTimerRef.current = setTimeout(() => {
+      choiceCloseTimerRef.current = null;
+      if (!mountedRef.current) return;
+      setChoiceClosing(false);
+      setCircleState(hasPriorSuccessRef.current ? "success" : "idle");
+    }, closeMs);
+  }, [clearChoiceTimer]);
+
+  // Outside click and Escape return "choice" cleanly to "success"
+  useEffect(() => {
+    if (circleState !== "choice" || choiceClosing) return;
+
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target instanceof Node ? event.target : null;
+      if (target && choiceContainerRef.current?.contains(target)) {
+        return;
+      }
+      closeChoiceToSuccess();
+    };
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeChoiceToSuccess();
+      }
+    };
+
+    document.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [choiceClosing, circleState, closeChoiceToSuccess]);
+
+  const handleMainCircleClick = useCallback(async () => {
+    hasInteractedRef.current = true;
+    const state = circleStateRef.current;
+
+    if (state === "recording") {
       await stopRecording();
-    } else {
-      await startRecording();
+      return;
     }
-  }, [startRecording, stopRecording]);
+
+    if (state === "success" || (state === "idle" && hasPriorSuccessRef.current)) {
+      hideResultTimerImmediately();
+      clearChoiceTimer();
+      setChoiceClosing(false);
+      setCircleState("choice");
+      return;
+    }
+
+    await startRecording();
+  }, [clearChoiceTimer, hideResultTimerImmediately, startRecording, stopRecording]);
 
   // Enter stops ONLY while recording
   useEffect(() => {
@@ -349,7 +602,7 @@ export function StageStep6Read({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Enter" || event.repeat) return;
       if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
-      if (!isRecordingRef.current || sessionPausedRef.current) return;
+      if (circleStateRef.current !== "recording" || sessionPausedRef.current) return;
 
       const target = event.target instanceof HTMLElement ? event.target : null;
       if (target) {
@@ -376,18 +629,23 @@ export function StageStep6Read({
 
   const handleFooterBack = useCallback(() => {
     clearDisplayInterval();
+    clearResultTimers();
+    clearChoiceTimer();
     if (recorderRef.current) {
       recorderRef.current.dispose();
       recorderRef.current = null;
     }
-    setIsRecording(false);
+    setTimerPhase("hidden");
     setElapsedMs(0);
+    setCircleState(hasPriorSuccessRef.current ? "success" : "idle");
     onBackStep?.();
-  }, [clearDisplayInterval, onBackStep]);
+  }, [clearChoiceTimer, clearDisplayInterval, clearResultTimers, onBackStep]);
 
   const handleFooterNext = useCallback(() => {
     if (advancingRef.current) return;
     advancingRef.current = true;
+    clearResultTimers();
+    clearChoiceTimer();
 
     const finishAdvance = () => {
       if (mountedRef.current) {
@@ -396,13 +654,13 @@ export function StageStep6Read({
       advancingRef.current = false;
     };
 
-    if (recorderRef.current && isRecordingRef.current) {
-      void stopRecording().then(finishAdvance, finishAdvance);
+    if (recorderRef.current && circleStateRef.current === "recording") {
+      void stopRecording({ skipResultUi: true }).then(finishAdvance, finishAdvance);
       return;
     }
 
     finishAdvance();
-  }, [onCompleteStep, stopRecording]);
+  }, [clearChoiceTimer, clearResultTimers, onCompleteStep, stopRecording]);
 
   useRegisterSessionFooter(
     {
@@ -418,10 +676,24 @@ export function StageStep6Read({
     [handleFooterBack, handleFooterNext, onBackStep],
   );
 
+  const formattedTime = formatZeroPaddedMmSs(elapsedMs / 1000);
+  const isRecording = circleState === "recording";
+  const showTimerPill = circleState !== "choice" && timerPhase !== "hidden";
+
+  const mainCircleAriaLabel =
+    circleState === "recording"
+      ? "Stop recording"
+      : circleState === "success"
+        ? "Keep or redo recording"
+        : circleState === "failed"
+          ? "Redo recording"
+          : "Start recording";
+
   return (
     <div
       ref={rootRef}
       data-testid="step6-read-root"
+      data-circle-state={circleState}
       dir="ltr"
       className="relative flex h-full min-h-0 w-full flex-col overflow-visible"
     >
@@ -440,14 +712,14 @@ export function StageStep6Read({
         </div>
       </div>
 
-      {/* Static bottom gradient between scrolling story text and green circle/timer */}
+      {/* Static bottom gradient between scrolling story text and bottom controls */}
       <div
         aria-hidden="true"
         data-testid="step6-read-gradient"
         className="dh-read-gradient pointer-events-none absolute -inset-x-10 -bottom-3 z-10 lg:-bottom-4"
       />
 
-      {/* Bottom-centered green record circle + recording timer pill */}
+      {/* Bottom-centered green record / result / keep-or-redo controls + mm:ss pill */}
       <div
         data-testid="step6-read-controls"
         className="pointer-events-none absolute inset-x-0 -bottom-3 z-20 flex flex-col items-center lg:-bottom-4"
@@ -456,62 +728,191 @@ export function StageStep6Read({
           style={{ marginBottom: "clamp(82px, 13.1vh, 106px)" }}
           className="relative flex flex-col items-center"
         >
-          <div className="relative flex size-[clamp(128px,34vw,176px)] items-center justify-center">
-            {isRecording && (
-              <>
-                <span
-                  aria-hidden="true"
-                  data-testid="step6-pulse-ring-1"
-                  data-paused={sessionPaused ? "true" : "false"}
-                  className="dh-read-pulse-ring"
-                />
-                <span
-                  aria-hidden="true"
-                  data-testid="step6-pulse-ring-2"
-                  data-paused={sessionPaused ? "true" : "false"}
-                  className="dh-read-pulse-ring dh-read-pulse-ring-2"
-                />
-              </>
-            )}
-
-            <button
-              ref={circleBtnRef}
-              type="button"
-              data-testid="step6-record-circle"
-              aria-label={isRecording ? "Stop recording" : "Start recording"}
-              aria-pressed={isRecording}
-              aria-disabled={micUnavailable || isBusy ? "true" : undefined}
-              disabled={micUnavailable || isBusy}
-              onClick={() => void handleCircleClick()}
-              className={`pointer-events-auto relative flex size-full items-center justify-center rounded-full bg-[#1a3d2d] transition-opacity focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#34d880] ${
-                isRecording ? "border border-[#34d880]/30" : ""
-              } ${
-                micUnavailable
-                  ? "cursor-not-allowed opacity-40"
-                  : "cursor-pointer hover:brightness-105"
-              }`}
+          {circleState === "choice" ? (
+            <div
+              ref={choiceContainerRef}
+              data-testid="step6-choice-circles"
+              className="pointer-events-auto flex min-h-[clamp(128px,34vw,176px)] items-center justify-center gap-[clamp(24px,6vw,56px)]"
             >
-              <span aria-hidden="true" className="size-[78.41%] rounded-full bg-[#34d880]" />
-            </button>
-          </div>
+              {/* Left circle: Keep */}
+              <div
+                data-closing={choiceClosing ? "true" : "false"}
+                className="dh-read-choice-left flex size-[clamp(96px,26vw,120px)] items-center justify-center"
+              >
+                <button
+                  type="button"
+                  data-testid="step6-choice-keep"
+                  aria-label="Keep recording"
+                  disabled={choiceClosing}
+                  onClick={closeChoiceToSuccess}
+                  className="relative flex size-full cursor-pointer items-center justify-center rounded-full bg-[#1a3d2d] transition-opacity hover:brightness-105 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#34d880]"
+                >
+                  <span className="flex size-[76.67%] items-center justify-center rounded-full bg-[#34d880]">
+                    <Step6CheckSvg
+                      strokeColor="#06231a"
+                      strokeWidth={6}
+                      className="size-[43.48%]"
+                    />
+                  </span>
+                </button>
+              </div>
 
-          {isRecording && (
+              {/* Right circle: Redo */}
+              <div
+                data-closing={choiceClosing ? "true" : "false"}
+                className="dh-read-choice-right flex size-[clamp(96px,26vw,120px)] items-center justify-center"
+              >
+                <button
+                  type="button"
+                  data-testid="step6-choice-redo"
+                  aria-label="Redo recording"
+                  disabled={choiceClosing || micUnavailable || isBusy}
+                  onClick={() => void startRecording()}
+                  className={`relative flex size-full items-center justify-center rounded-full bg-[#1a3d2d] transition-opacity focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#34d880] ${
+                    micUnavailable
+                      ? "cursor-not-allowed opacity-40"
+                      : "cursor-pointer hover:brightness-105"
+                  }`}
+                >
+                  <span className="flex size-[76.67%] items-center justify-center rounded-full border-[1.5px] border-[#2a6b48] bg-[#151315]">
+                    <Step6RedoSvg strokeColor="#34d880" strokeWidth={5} className="size-[43.48%]" />
+                  </span>
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="relative flex size-[clamp(128px,34vw,176px)] items-center justify-center">
+              {isRecording && (
+                <>
+                  <span
+                    aria-hidden="true"
+                    data-testid="step6-pulse-ring-1"
+                    data-paused={sessionPaused ? "true" : "false"}
+                    className="dh-read-pulse-ring"
+                  />
+                  <span
+                    aria-hidden="true"
+                    data-testid="step6-pulse-ring-2"
+                    data-paused={sessionPaused ? "true" : "false"}
+                    className="dh-read-pulse-ring dh-read-pulse-ring-2"
+                  />
+                </>
+              )}
+
+              <button
+                ref={circleBtnRef}
+                type="button"
+                data-testid="step6-record-circle"
+                aria-label={mainCircleAriaLabel}
+                aria-pressed={isRecording}
+                aria-disabled={micUnavailable || isBusy ? "true" : undefined}
+                disabled={micUnavailable || isBusy}
+                onClick={() => void handleMainCircleClick()}
+                className={`pointer-events-auto relative flex size-full items-center justify-center rounded-full bg-[#1a3d2d] transition-opacity focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#34d880] ${
+                  isRecording ? "border border-[#34d880]/30" : ""
+                } ${
+                  micUnavailable
+                    ? "cursor-not-allowed opacity-40"
+                    : "cursor-pointer hover:brightness-105"
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className="flex size-[78.41%] items-center justify-center rounded-full bg-[#34d880]"
+                >
+                  {circleState === "success" && (
+                    <span
+                      data-testid="step6-icon-check"
+                      className="dh-read-icon-in flex size-[43.48%] items-center justify-center"
+                    >
+                      <Step6CheckSvg strokeColor="#06231a" strokeWidth={6} className="size-full" />
+                    </span>
+                  )}
+                  {circleState === "failed" && (
+                    <span
+                      data-testid="step6-icon-redo"
+                      className="dh-read-icon-in flex size-[43.48%] items-center justify-center"
+                    >
+                      <Step6RedoSvg strokeColor="#06231a" strokeWidth={5} className="size-full" />
+                    </span>
+                  )}
+                </span>
+              </button>
+            </div>
+          )}
+
+          {showTimerPill && (
             <div
               style={{ top: "calc(100% + clamp(14px, 3vh, 26px))" }}
               className="pointer-events-none absolute inset-x-0 flex justify-center"
             >
               <div
                 data-testid="step6-timer-pill"
+                data-timer-state={timerState}
+                data-timer-exiting={timerPhase === "result-exiting" ? "true" : "false"}
                 aria-live="off"
-                className="dh-read-timer-pill flex h-[46px] min-w-[128px] shrink-0 items-center justify-center gap-2.5 rounded-[23px] border border-[#262224] bg-[#151315] px-4"
+                className="dh-read-timer-pill relative flex h-[46px] min-w-[128px] shrink-0 items-center justify-center overflow-hidden rounded-[23px] px-4"
               >
+                {/* Stacked opacity layer 1: Recording (dark) */}
                 <span
                   aria-hidden="true"
-                  className="size-2 shrink-0 rounded-full bg-[#34d880] shadow-[0_0_0_4px_rgba(52,216,128,0.2)]"
+                  className={`dh-read-timer-layer pointer-events-none absolute inset-0 rounded-[23px] border border-[#262224] bg-[#151315] ${
+                    timerState === "recording" ? "opacity-100" : "opacity-0"
+                  }`}
                 />
-                <span className="dh-simple-tabular text-[22px] font-bold leading-none text-[#f4f1f0]">
-                  {formatZeroPaddedMmSs(elapsedMs / 1000)}
-                </span>
+                {/* Stacked opacity layer 2: Success (green) */}
+                <span
+                  aria-hidden="true"
+                  className={`dh-read-timer-layer pointer-events-none absolute inset-0 rounded-[23px] border border-[#1f6b45] bg-[#0f2a1c] ${
+                    timerState === "success" ? "opacity-100" : "opacity-0"
+                  }`}
+                />
+                {/* Stacked opacity layer 3: Failed (red) */}
+                <span
+                  aria-hidden="true"
+                  className={`dh-read-timer-layer pointer-events-none absolute inset-0 rounded-[23px] border border-[#6b2428] bg-[#2a1214] ${
+                    timerState === "failed" ? "opacity-100" : "opacity-0"
+                  }`}
+                />
+
+                <div className="relative z-10 flex items-center justify-center gap-2.5">
+                  <span aria-hidden="true" className="relative size-2 shrink-0">
+                    <span
+                      className={`dh-read-timer-layer absolute inset-0 rounded-full bg-[#34d880] shadow-[0_0_0_4px_rgba(52,216,128,0.2)] ${
+                        timerState === "failed" ? "opacity-0" : "opacity-100"
+                      }`}
+                    />
+                    <span
+                      className={`dh-read-timer-layer absolute inset-0 rounded-full bg-[#ff5d5d] shadow-[0_0_0_4px_rgba(255,93,93,0.2)] ${
+                        timerState === "failed" ? "opacity-100" : "opacity-0"
+                      }`}
+                    />
+                  </span>
+
+                  <span className="relative dh-simple-tabular text-[22px] font-bold leading-none">
+                    <span
+                      className={`dh-read-timer-layer text-[#f4f1f0] ${
+                        timerState === "recording" ? "opacity-100" : "opacity-0"
+                      }`}
+                    >
+                      {formattedTime}
+                    </span>
+                    <span
+                      aria-hidden="true"
+                      data-time={formattedTime}
+                      className={`dh-read-timer-layer dh-read-timer-time-overlay pointer-events-none absolute inset-0 text-[#34d880] ${
+                        timerState === "success" ? "opacity-100" : "opacity-0"
+                      }`}
+                    />
+                    <span
+                      aria-hidden="true"
+                      data-time={formattedTime}
+                      className={`dh-read-timer-layer dh-read-timer-time-overlay pointer-events-none absolute inset-0 text-[#ff5d5d] ${
+                        timerState === "failed" ? "opacity-100" : "opacity-0"
+                      }`}
+                    />
+                  </span>
+                </div>
               </div>
             </div>
           )}

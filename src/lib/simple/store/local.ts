@@ -497,6 +497,8 @@ export const localSimpleStore: SimpleStore = {
       },
       true,
     );
+    const { clearAllReadingHistory } = await import("@/lib/simple/reading-recorder");
+    await clearAllReadingHistory();
   },
 
   async getSnapshot(): Promise<SimpleStoreSnapshot> {

@@ -16,6 +16,7 @@ import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/s
 import { UI_STRINGS, pickUi } from "@/content/simple/ui-strings";
 import { isUsingMockData, subscribeMockDataFlag } from "@/lib/simple/media-and-mock";
 import { audioManager } from "@/lib/simple/audio/audio-manager";
+import { primeAudioOnFirstGesture } from "@/lib/simple/audio/safe-start";
 import { globalActivityTracker } from "@/lib/simple/activity/tracker";
 import {
   shallowEqual,
@@ -111,6 +112,21 @@ export function SimpleShell({ children }: { children: ReactNode }) {
     return () => {
       document.removeEventListener("visibilitychange", syncVisibility);
       document.documentElement.removeAttribute("data-tab-hidden");
+    };
+  }, []);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const handleFirstGesture = () => {
+      primeAudioOnFirstGesture();
+      document.removeEventListener("pointerdown", handleFirstGesture, true);
+      document.removeEventListener("keydown", handleFirstGesture, true);
+    };
+    document.addEventListener("pointerdown", handleFirstGesture, true);
+    document.addEventListener("keydown", handleFirstGesture, true);
+    return () => {
+      document.removeEventListener("pointerdown", handleFirstGesture, true);
+      document.removeEventListener("keydown", handleFirstGesture, true);
     };
   }, []);
 

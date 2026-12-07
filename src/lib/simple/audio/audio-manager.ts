@@ -3,6 +3,12 @@ import {
   acquireSessionTimerMediaHold,
   notifySessionTimerActivity,
 } from "@/lib/simple/session-timer";
+import {
+  markAudioSoundActivity,
+  safeCancelSynth,
+  safeStartHtmlAudio,
+  scheduleSafeSpeak,
+} from "@/lib/simple/audio/safe-start";
 
 export interface AudioTimedSentence {
   text: string;
@@ -87,6 +93,8 @@ class SimpleAudioManager {
   private keepAliveIntervalId: ReturnType<typeof setInterval> | null = null;
   private stallTimeoutId: ReturnType<typeof setTimeout> | null = null;
   private skipTimeoutId: ReturnType<typeof setTimeout> | null = null;
+  private pendingSpeakCleanup: (() => void) | null = null;
+  private pendingAudioStartCleanup: (() => void) | null = null;
 
   private voicesListenerAttached = false;
   private cachedVoice: SpeechSynthesisVoice | null = null;
@@ -191,6 +199,14 @@ class SimpleAudioManager {
 
   private clearTimers(): void {
     this.endTimerMediaHold();
+    if (this.pendingSpeakCleanup) {
+      this.pendingSpeakCleanup();
+      this.pendingSpeakCleanup = null;
+    }
+    if (this.pendingAudioStartCleanup) {
+      this.pendingAudioStartCleanup();
+      this.pendingAudioStartCleanup = null;
+    }
     if (this.timeIntervalId !== null) {
       clearInterval(this.timeIntervalId);
       this.timeIntervalId = null;
@@ -267,7 +283,7 @@ class SimpleAudioManager {
         const shouldCancel = this.hasPendingSpeech || Boolean(synth.speaking || synth.pending);
         this.hasPendingSpeech = false;
         if (shouldCancel) {
-          synth.cancel();
+          safeCancelSynth(synth);
           this.reportDiagnostics({ speaking: false, lastUtteranceEvent: "canceled" });
         } else {
           this.reportDiagnostics({ speaking: false });
@@ -435,18 +451,19 @@ class SimpleAudioManager {
       };
 
       // Safety watchdog in case Chrome drops onend silently
-      this.stallTimeoutId = setTimeout(
-        () => {
-          if (settled || this.playbackToken !== token) return;
-          try {
-            synth.cancel();
-          } catch {
-            // ignore
-          }
-          failAndSkip("Audio stalled briefly — moving to next sentence.");
-        },
-        Math.max(TTS_STALL_TIMEOUT_MS, estimatedMs + 8000),
-      );
+      const armStallWatchdog = () => {
+        if (this.stallTimeoutId !== null) {
+          clearTimeout(this.stallTimeoutId);
+        }
+        this.stallTimeoutId = setTimeout(
+          () => {
+            if (settled || this.playbackToken !== token) return;
+            safeCancelSynth(synth);
+            failAndSkip("Audio stalled briefly — moving to next sentence.");
+          },
+          Math.max(TTS_STALL_TIMEOUT_MS, estimatedMs + 8000),
+        );
+      };
 
       try {
         const u = new SpeechSynthesisUtterance(item.text);
@@ -457,6 +474,7 @@ class SimpleAudioManager {
         u.rate = rate;
         u.onstart = () => {
           if (this.playbackToken !== token) return;
+          markAudioSoundActivity();
           this.reportDiagnostics({
             speaking: true,
             lastUtteranceEvent: "onstart",
@@ -465,6 +483,7 @@ class SimpleAudioManager {
         };
         u.onend = () => {
           if (this.playbackToken !== token) return;
+          markAudioSoundActivity();
           this.hasPendingSpeech = false;
           this.reportDiagnostics({ speaking: false, lastUtteranceEvent: "onend" });
           advanceNext();
@@ -484,20 +503,33 @@ class SimpleAudioManager {
           });
           failAndSkip(`Audio unavailable (${code})`);
         };
-        if (synth.paused && typeof synth.resume === "function") {
-          try {
-            synth.resume();
-          } catch {
-            // ignore
-          }
-        }
         this.hasPendingSpeech = true;
-        this.reportDiagnostics({
-          speaking: Boolean(synth.speaking),
-          lastUtteranceEvent: "speak-called",
-          lastUtteranceError: null,
+        if (this.pendingSpeakCleanup) {
+          this.pendingSpeakCleanup();
+          this.pendingSpeakCleanup = null;
+        }
+        this.pendingSpeakCleanup = scheduleSafeSpeak({
+          synth,
+          utterance: u,
+          isActive: () => this.playbackToken === token && !settled,
+          onBeforeSpeak: () => {
+            armStallWatchdog();
+            this.reportDiagnostics({
+              speaking: Boolean(synth.speaking),
+              lastUtteranceEvent: "speak-called",
+              lastUtteranceError: null,
+            });
+          },
+          onError: () => {
+            this.hasPendingSpeech = false;
+            this.reportDiagnostics({
+              speaking: false,
+              lastUtteranceEvent: "speak-threw",
+              lastUtteranceError: "exception",
+            });
+            failAndSkip("Audio unavailable");
+          },
         });
-        synth.speak(u);
       } catch {
         this.hasPendingSpeech = false;
         this.reportDiagnostics({
@@ -523,9 +555,6 @@ class SimpleAudioManager {
       try {
         el.src = url;
         el.playbackRate = rate;
-        if (input.startMs && input.startMs > 0) {
-          el.currentTime = input.startMs / 1000;
-        }
 
         let lastSentIdx = -1;
         el.ontimeupdate = () => {
@@ -548,6 +577,8 @@ class SimpleAudioManager {
           }
 
           if (input.endMs !== undefined && ms >= input.endMs) {
+            this.pendingAudioStartCleanup?.();
+            this.pendingAudioStartCleanup = null;
             try {
               el.pause();
             } catch {
@@ -558,19 +589,25 @@ class SimpleAudioManager {
             el.onerror = null;
             this.activeEl = null;
             this.endTimerMediaHold();
+            markAudioSoundActivity();
             input.onEnded?.();
           }
         };
 
         el.onended = () => {
           if (this.playbackToken !== token) return;
+          this.pendingAudioStartCleanup?.();
+          this.pendingAudioStartCleanup = null;
           this.activeEl = null;
           this.endTimerMediaHold();
+          markAudioSoundActivity();
           input.onEnded?.();
         };
 
         el.onerror = () => {
           if (this.playbackToken !== token) return;
+          this.pendingAudioStartCleanup?.();
+          this.pendingAudioStartCleanup = null;
           this.activeEl = null;
           this.endTimerMediaHold();
           input.onWarning?.("Audio file could not be played — switching to voice reader.");
@@ -579,9 +616,23 @@ class SimpleAudioManager {
 
         this.activeEl = el;
         this.beginTimerMediaHold();
-        await el.play();
+        const { cleanup } = safeStartHtmlAudio({
+          audio: el,
+          startMs: input.startMs,
+          isActive: () => this.playbackToken === token && this.activeEl === el,
+          onPlayRejected: () => {
+            if (this.playbackToken !== token) return;
+            this.pendingAudioStartCleanup = null;
+            this.activeEl = null;
+            this.endTimerMediaHold();
+            this.fallbackToTts(input);
+          },
+        });
+        this.pendingAudioStartCleanup = cleanup;
         return;
       } catch {
+        this.pendingAudioStartCleanup?.();
+        this.pendingAudioStartCleanup = null;
         this.activeEl = null;
         this.endTimerMediaHold();
         if (this.playbackToken !== token) return;

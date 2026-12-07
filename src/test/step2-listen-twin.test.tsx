@@ -273,6 +273,9 @@ describe("STEP 2 AND CHIP-REMOVAL POLISH: Step 2 twin surface, speed popover, tr
 
     fireEvent.click(screen.getByRole("radio", { name: "0.5x" }));
     expect(speedBtn).toHaveTextContent("0.5x");
+    act(() => {
+      vi.advanceTimersByTime(60);
+    });
     expect(spoken[spoken.length - 1]!.rate).toBe(0.5);
     expect(timerPill.textContent).not.toContain("NaN");
     expect(timerPill.textContent).not.toContain("-");
@@ -655,6 +658,9 @@ describe("STEP 2 AND CHIP-REMOVAL POLISH: Step 2 twin surface, speed popover, tr
       );
     });
     expect(speedBtn).toHaveTextContent("1.45x");
+    act(() => {
+      vi.advanceTimersByTime(60);
+    });
     expect(spoken[spoken.length - 1]!.rate).toBe(1.45);
   });
 

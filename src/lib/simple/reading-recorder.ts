@@ -15,6 +15,14 @@ export const ENABLE_BROWSER_TRANSCRIPT = true;
 /** Hard cap for a single Read Aloud recording session (10 minutes). */
 export const MAX_RECORDING_MS = 10 * 60 * 1000;
 
+/** Evaluation & history retention thresholds (Step 6 Read Update). */
+export const ESTIMATED_READING_WPM = 130;
+export const MIN_SUCCESS_DURATION_MS = 5000;
+export const MIN_DURATION_RATIO = 0.4;
+export const MIN_RECOGNIZED_RATIO = 0.3;
+export const MAX_HISTORY_METADATA_PER_STORY = 200;
+export const MAX_HISTORY_AUDIO_PER_STORY = 10;
+
 export interface ReadingWordEvent {
   word: string;
   timestampMs: number;
@@ -28,6 +36,46 @@ export interface ReadingAttempt {
   audioBlob: Blob | null;
   transcript: string;
   wordEvents: ReadingWordEvent[];
+  hadError?: boolean;
+}
+
+export interface ReadingEvaluationResult {
+  ok: boolean;
+  wpm: number;
+  recognizedRatio: number | null;
+  storyWordCount: number;
+  minRequiredDurationMs: number;
+  durationOk: boolean;
+  transcriptOk: boolean;
+}
+
+export interface ReadingHistoryEntry {
+  id: string;
+  storyId: string;
+  startedAt: string;
+  durationMs: number;
+  wordCount: number;
+  wpm: number;
+  recognizedRatio: number | null;
+  transcript: string;
+  audioBlob: Blob | null;
+}
+
+export interface ReadingProgressPoint {
+  id: string;
+  attemptNumber: number;
+  label: string;
+  wpm: number;
+  startedAt: string;
+}
+
+export type ReadingProgressTrend = "up" | "down" | "steady";
+
+export interface ReadingProgressSummary {
+  points: ReadingProgressPoint[];
+  deltaPct: number | null;
+  trend: ReadingProgressTrend;
+  totalAttempts: number;
 }
 
 /**
@@ -54,16 +102,199 @@ export interface ReadingAnalyzer {
 }
 
 const DB_NAME = "dh-reading-attempts";
-const DB_VERSION = 1;
-const STORE_NAME = "attempts";
+const DB_VERSION = 2;
+const LEGACY_STORE_NAME = "attempts";
+const HISTORY_STORE_NAME = "history";
+const HISTORY_STORY_INDEX = "by_storyId";
 
 const memoryAttempts = new Map<string, ReadingAttempt>();
+const memoryHistory = new Map<string, ReadingHistoryEntry[]>();
+let historySeq = 0;
+
+function nextHistoryId(storyId: string): string {
+  historySeq += 1;
+  return `${storyId}:${Date.now()}:${historySeq}`;
+}
+
+export function tokenizeNormalizedWords(text: string): string[] {
+  if (!text) return [];
+  return text
+    .toLowerCase()
+    .trim()
+    .split(/\s+/)
+    .map((tok) => tok.replace(/[^a-z0-9]/g, ""))
+    .filter((tok) => tok.length > 0);
+}
+
+/**
+ * Pure attempt evaluator for Step 6 Read Aloud:
+ * - durationOk: valid audio (> 0 bytes), no mid-recording error, duration >= max(5000, 0.4 * estimatedMs)
+ *   where estimatedMs = (storyWordCount / 130) * 60000
+ * - transcriptOk: when non-empty transcript exists, distinct punctuation-stripped lowercase story
+ *   words recognized >= 0.30; when transcript is "" (no SpeechRecognition), skips ratio check (null)
+ * - wpm: rounded whole-story WPM over durationMs
+ */
+export function evaluateReadingAttempt(
+  attempt: Pick<ReadingAttempt, "durationMs" | "audioBlob" | "transcript" | "hadError">,
+  storyText: string,
+): ReadingEvaluationResult {
+  const storyWords = tokenizeNormalizedWords(storyText);
+  const storyWordCount = storyWords.length;
+  const estimatedMs = storyWordCount > 0 ? (storyWordCount / ESTIMATED_READING_WPM) * 60_000 : 0;
+  const minRequiredDurationMs = Math.max(MIN_SUCCESS_DURATION_MS, MIN_DURATION_RATIO * estimatedMs);
+
+  const hasAudio = Boolean(attempt.audioBlob && attempt.audioBlob.size > 0);
+  const safeDurationMs =
+    typeof attempt.durationMs === "number" && Number.isFinite(attempt.durationMs)
+      ? Math.max(0, attempt.durationMs)
+      : 0;
+  const durationOk = hasAudio && !attempt.hadError && safeDurationMs >= minRequiredDurationMs;
+
+  const trimmedTranscript = (attempt.transcript ?? "").trim();
+  let recognizedRatio: number | null = null;
+  let transcriptOk = true;
+
+  if (trimmedTranscript.length > 0) {
+    const storyWordSet = new Set(storyWords);
+    const spokenWordSet = new Set(tokenizeNormalizedWords(trimmedTranscript));
+    if (storyWordSet.size === 0) {
+      recognizedRatio = 0;
+      transcriptOk = false;
+    } else {
+      let matched = 0;
+      for (const word of storyWordSet) {
+        if (spokenWordSet.has(word)) {
+          matched += 1;
+        }
+      }
+      recognizedRatio = matched / storyWordSet.size;
+      transcriptOk = recognizedRatio >= MIN_RECOGNIZED_RATIO;
+    }
+  }
+
+  const wpm =
+    safeDurationMs > 0 && storyWordCount > 0
+      ? Math.round(storyWordCount / (safeDurationMs / 60_000))
+      : 0;
+
+  return {
+    ok: durationOk && transcriptOk,
+    wpm,
+    recognizedRatio,
+    storyWordCount,
+    minRequiredDurationMs,
+    durationOk,
+    transcriptOk,
+  };
+}
+
+/**
+ * Pure report summary helper for ReadingProgressCard:
+ * - Takes chronological or unsorted ReadingHistoryEntry items
+ * - Returns up to the last 5 points, deltaPct (latest vs first shown point), and trend direction
+ */
+export function summarizeReadingProgress(
+  attempts: readonly Pick<ReadingHistoryEntry, "id" | "startedAt" | "wpm">[],
+): ReadingProgressSummary {
+  if (!attempts || attempts.length === 0) {
+    return {
+      points: [],
+      deltaPct: null,
+      trend: "steady",
+      totalAttempts: 0,
+    };
+  }
+
+  const sorted = [...attempts].sort((a, b) => {
+    const ta = Date.parse(a.startedAt);
+    const tb = Date.parse(b.startedAt);
+    if (Number.isFinite(ta) && Number.isFinite(tb) && ta !== tb) {
+      return ta - tb;
+    }
+    if (a.startedAt !== b.startedAt) {
+      return a.startedAt.localeCompare(b.startedAt);
+    }
+    return a.id.localeCompare(b.id);
+  });
+
+  const sliceStart = Math.max(0, sorted.length - 5);
+  const shown = sorted.slice(sliceStart);
+  const points: ReadingProgressPoint[] = shown.map((entry, idx) => {
+    const attemptNumber = sliceStart + idx + 1;
+    return {
+      id: entry.id,
+      attemptNumber,
+      label: `Attempt ${attemptNumber}`,
+      wpm: Math.max(0, Math.round(entry.wpm)),
+      startedAt: entry.startedAt,
+    };
+  });
+
+  if (points.length < 2) {
+    return {
+      points,
+      deltaPct: null,
+      trend: "steady",
+      totalAttempts: sorted.length,
+    };
+  }
+
+  const firstWpm = points[0]!.wpm;
+  const latestWpm = points[points.length - 1]!.wpm;
+  const deltaPct = firstWpm > 0 ? Math.round(((latestWpm - firstWpm) / firstWpm) * 100) : 0;
+  const trend: ReadingProgressTrend = deltaPct > 5 ? "up" : deltaPct < -5 ? "down" : "steady";
+
+  return {
+    points,
+    deltaPct,
+    trend,
+    totalAttempts: sorted.length,
+  };
+}
 
 function getClockNow(): number {
   if (typeof performance !== "undefined" && typeof performance.now === "function") {
     return performance.now();
   }
   return Date.now();
+}
+
+function sortEntriesOldestFirst(entries: ReadingHistoryEntry[]): ReadingHistoryEntry[] {
+  return [...entries].sort((a, b) => {
+    const ta = Date.parse(a.startedAt);
+    const tb = Date.parse(b.startedAt);
+    if (Number.isFinite(ta) && Number.isFinite(tb) && ta !== tb) {
+      return ta - tb;
+    }
+    if (a.startedAt !== b.startedAt) {
+      return a.startedAt.localeCompare(b.startedAt);
+    }
+    return a.id.localeCompare(b.id);
+  });
+}
+
+function applyStoryRetention(entries: ReadingHistoryEntry[]): {
+  kept: ReadingHistoryEntry[];
+  deletedIds: string[];
+  clearedAudioEntries: ReadingHistoryEntry[];
+} {
+  const ordered = sortEntriesOldestFirst(entries);
+  const excessCount = Math.max(0, ordered.length - MAX_HISTORY_METADATA_PER_STORY);
+  const deletedIds = ordered.slice(0, excessCount).map((e) => e.id);
+  const keptRaw = ordered.slice(excessCount);
+
+  const audioCutoff = Math.max(0, keptRaw.length - MAX_HISTORY_AUDIO_PER_STORY);
+  const clearedAudioEntries: ReadingHistoryEntry[] = [];
+  const kept = keptRaw.map((entry, idx) => {
+    if (idx < audioCutoff && entry.audioBlob !== null) {
+      const stripped: ReadingHistoryEntry = { ...entry, audioBlob: null };
+      clearedAudioEntries.push(stripped);
+      return stripped;
+    }
+    return entry;
+  });
+
+  return { kept, deletedIds, clearedAudioEntries };
 }
 
 function openAttemptsDb(): Promise<IDBDatabase | null> {
@@ -75,8 +306,63 @@ function openAttemptsDb(): Promise<IDBDatabase | null> {
       const req = indexedDB.open(DB_NAME, DB_VERSION);
       req.onupgradeneeded = () => {
         const db = req.result;
-        if (!db.objectStoreNames.contains(STORE_NAME)) {
-          db.createObjectStore(STORE_NAME, { keyPath: "storyId" });
+        const tx = req.transaction;
+        if (!db.objectStoreNames.contains(LEGACY_STORE_NAME)) {
+          db.createObjectStore(LEGACY_STORE_NAME, { keyPath: "storyId" });
+        }
+        let historyStore: IDBObjectStore;
+        if (!db.objectStoreNames.contains(HISTORY_STORE_NAME)) {
+          historyStore = db.createObjectStore(HISTORY_STORE_NAME, { keyPath: "id" });
+          historyStore.createIndex(HISTORY_STORY_INDEX, "storyId", { unique: false });
+        } else if (tx) {
+          historyStore = tx.objectStore(HISTORY_STORE_NAME);
+          if (!historyStore.indexNames.contains(HISTORY_STORY_INDEX)) {
+            historyStore.createIndex(HISTORY_STORY_INDEX, "storyId", { unique: false });
+          }
+        } else {
+          return;
+        }
+
+        if (tx && db.objectStoreNames.contains(LEGACY_STORE_NAME)) {
+          try {
+            const legacyStore = tx.objectStore(LEGACY_STORE_NAME);
+            const cursorReq = legacyStore.openCursor();
+            cursorReq.onsuccess = () => {
+              const cursor = cursorReq.result;
+              if (!cursor) return;
+              const raw = cursor.value as Partial<ReadingAttempt> | undefined;
+              if (raw && typeof raw.storyId === "string" && raw.storyId.length > 0) {
+                const dur =
+                  typeof raw.durationMs === "number" && Number.isFinite(raw.durationMs)
+                    ? Math.max(0, raw.durationMs)
+                    : 0;
+                const migratedWordCount = tokenizeNormalizedWords(raw.transcript ?? "").length;
+                const migratedWpm =
+                  dur > 0 && migratedWordCount > 0
+                    ? Math.round(migratedWordCount / (dur / 60_000))
+                    : 0;
+                const entry: ReadingHistoryEntry = {
+                  id: `${raw.storyId}:migrated:${raw.startedAt ?? ""}`,
+                  storyId: raw.storyId,
+                  startedAt: raw.startedAt || new Date().toISOString(),
+                  durationMs: dur,
+                  wordCount: migratedWordCount,
+                  wpm: migratedWpm,
+                  recognizedRatio: null,
+                  transcript: raw.transcript ?? "",
+                  audioBlob: raw.audioBlob ?? null,
+                };
+                try {
+                  historyStore.put(entry);
+                } catch {
+                  // ignore duplicate/constraint error on migration
+                }
+              }
+              cursor.continue();
+            };
+          } catch {
+            // ignore legacy migration failure so DB upgrade never breaks
+          }
         }
       };
       req.onsuccess = () => resolve(req.result);
@@ -88,15 +374,182 @@ function openAttemptsDb(): Promise<IDBDatabase | null> {
   });
 }
 
-export async function saveReadingAttempt(attempt: ReadingAttempt): Promise<void> {
+export async function saveSuccessfulReadingAttempt(input: {
+  attempt: ReadingAttempt;
+  wordCount: number;
+  wpm: number;
+  recognizedRatio: number | null;
+}): Promise<ReadingHistoryEntry> {
+  const { attempt, wordCount, wpm, recognizedRatio } = input;
+  const entry: ReadingHistoryEntry = {
+    id: nextHistoryId(attempt.storyId),
+    storyId: attempt.storyId,
+    startedAt: attempt.startedAt || new Date().toISOString(),
+    durationMs: attempt.durationMs,
+    wordCount,
+    wpm,
+    recognizedRatio,
+    transcript: attempt.transcript,
+    audioBlob: attempt.audioBlob,
+  };
+
   memoryAttempts.set(attempt.storyId, attempt);
+  const existingMem = memoryHistory.get(attempt.storyId) ?? [];
+  const { kept } = applyStoryRetention([...existingMem, entry]);
+  memoryHistory.set(attempt.storyId, kept);
+
   const db = await openAttemptsDb();
-  if (!db) return;
+  if (!db) return entry;
+
   await new Promise<void>((resolve) => {
     try {
-      const tx = db.transaction(STORE_NAME, "readwrite");
-      const store = tx.objectStore(STORE_NAME);
-      store.put(attempt);
+      const tx = db.transaction(HISTORY_STORE_NAME, "readwrite");
+      const store = tx.objectStore(HISTORY_STORE_NAME);
+      const index = store.index(HISTORY_STORY_INDEX);
+      const existingReq = index.getAll(attempt.storyId);
+
+      existingReq.onsuccess = () => {
+        const dbRows = (existingReq.result as ReadingHistoryEntry[] | undefined) ?? [];
+        const combined = [...dbRows.filter((r) => r.id !== entry.id), entry];
+        const retention = applyStoryRetention(combined);
+        memoryHistory.set(attempt.storyId, retention.kept);
+
+        store.put(entry);
+        for (const oldId of retention.deletedIds) {
+          store.delete(oldId);
+        }
+        for (const stripped of retention.clearedAudioEntries) {
+          store.put(stripped);
+        }
+      };
+
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve();
+      };
+      tx.onabort = () => {
+        db.close();
+        resolve();
+      };
+    } catch {
+      try {
+        db.close();
+      } catch {
+        // ignore close failure
+      }
+      resolve();
+    }
+  });
+
+  return entry;
+}
+
+export async function getReadingHistory(storyId: string): Promise<ReadingHistoryEntry[]> {
+  const mem = memoryHistory.get(storyId);
+  const db = await openAttemptsDb();
+  if (!db) {
+    return mem ? sortEntriesOldestFirst(mem) : [];
+  }
+
+  return new Promise<ReadingHistoryEntry[]>((resolve) => {
+    try {
+      const tx = db.transaction(HISTORY_STORE_NAME, "readonly");
+      const store = tx.objectStore(HISTORY_STORE_NAME);
+      const index = store.index(HISTORY_STORY_INDEX);
+      const req = index.getAll(storyId);
+      req.onsuccess = () => {
+        const rows = sortEntriesOldestFirst(
+          (req.result as ReadingHistoryEntry[] | undefined) ?? [],
+        );
+        if (rows.length > 0) {
+          memoryHistory.set(storyId, rows);
+          db.close();
+          resolve(rows);
+        } else {
+          db.close();
+          resolve(mem ? sortEntriesOldestFirst(mem) : []);
+        }
+      };
+      req.onerror = () => {
+        db.close();
+        resolve(mem ? sortEntriesOldestFirst(mem) : []);
+      };
+    } catch {
+      try {
+        db.close();
+      } catch {
+        // ignore close failure
+      }
+      resolve(mem ? sortEntriesOldestFirst(mem) : []);
+    }
+  });
+}
+
+export async function getAllReadingHistory(): Promise<ReadingHistoryEntry[]> {
+  const collectMemory = () => {
+    const all: ReadingHistoryEntry[] = [];
+    for (const rows of memoryHistory.values()) {
+      all.push(...rows);
+    }
+    return sortEntriesOldestFirst(all);
+  };
+
+  const db = await openAttemptsDb();
+  if (!db) {
+    return collectMemory();
+  }
+
+  return new Promise<ReadingHistoryEntry[]>((resolve) => {
+    try {
+      const tx = db.transaction(HISTORY_STORE_NAME, "readonly");
+      const store = tx.objectStore(HISTORY_STORE_NAME);
+      const req = store.getAll();
+      req.onsuccess = () => {
+        const rows = sortEntriesOldestFirst(
+          (req.result as ReadingHistoryEntry[] | undefined) ?? [],
+        );
+        db.close();
+        resolve(rows.length > 0 ? rows : collectMemory());
+      };
+      req.onerror = () => {
+        db.close();
+        resolve(collectMemory());
+      };
+    } catch {
+      try {
+        db.close();
+      } catch {
+        // ignore close failure
+      }
+      resolve(collectMemory());
+    }
+  });
+}
+
+export async function clearAllReadingHistory(): Promise<void> {
+  memoryAttempts.clear();
+  memoryHistory.clear();
+  const db = await openAttemptsDb();
+  if (!db) return;
+
+  await new Promise<void>((resolve) => {
+    try {
+      const storeNames: string[] = [];
+      if (db.objectStoreNames.contains(HISTORY_STORE_NAME)) storeNames.push(HISTORY_STORE_NAME);
+      if (db.objectStoreNames.contains(LEGACY_STORE_NAME)) storeNames.push(LEGACY_STORE_NAME);
+      if (storeNames.length === 0) {
+        db.close();
+        resolve();
+        return;
+      }
+      const tx = db.transaction(storeNames, "readwrite");
+      for (const name of storeNames) {
+        tx.objectStore(name).clear();
+      }
       tx.oncomplete = () => {
         db.close();
         resolve();
@@ -121,14 +574,31 @@ export async function saveReadingAttempt(attempt: ReadingAttempt): Promise<void>
 }
 
 export async function getReadingAttempt(storyId: string): Promise<ReadingAttempt | null> {
+  const history = await getReadingHistory(storyId);
   const cached = memoryAttempts.get(storyId);
+  if (history.length > 0) {
+    const latest = history[history.length - 1]!;
+    return {
+      storyId: latest.storyId,
+      startedAt: latest.startedAt,
+      durationMs: latest.durationMs,
+      audioBlob: latest.audioBlob,
+      transcript: latest.transcript,
+      wordEvents: cached && cached.startedAt === latest.startedAt ? cached.wordEvents : [],
+    };
+  }
   if (cached) return cached;
   const db = await openAttemptsDb();
   if (!db) return null;
   return new Promise<ReadingAttempt | null>((resolve) => {
     try {
-      const tx = db.transaction(STORE_NAME, "readonly");
-      const store = tx.objectStore(STORE_NAME);
+      if (!db.objectStoreNames.contains(LEGACY_STORE_NAME)) {
+        db.close();
+        resolve(null);
+        return;
+      }
+      const tx = db.transaction(LEGACY_STORE_NAME, "readonly");
+      const store = tx.objectStore(LEGACY_STORE_NAME);
       const req = store.get(storyId);
       req.onsuccess = () => {
         const val = (req.result as ReadingAttempt | undefined) ?? null;
@@ -153,13 +623,34 @@ export async function getReadingAttempt(storyId: string): Promise<ReadingAttempt
 
 export async function deleteReadingAttempt(storyId: string): Promise<void> {
   memoryAttempts.delete(storyId);
+  memoryHistory.delete(storyId);
   const db = await openAttemptsDb();
   if (!db) return;
   await new Promise<void>((resolve) => {
     try {
-      const tx = db.transaction(STORE_NAME, "readwrite");
-      const store = tx.objectStore(STORE_NAME);
-      store.delete(storyId);
+      const storeNames: string[] = [];
+      if (db.objectStoreNames.contains(LEGACY_STORE_NAME)) storeNames.push(LEGACY_STORE_NAME);
+      if (db.objectStoreNames.contains(HISTORY_STORE_NAME)) storeNames.push(HISTORY_STORE_NAME);
+      if (storeNames.length === 0) {
+        db.close();
+        resolve();
+        return;
+      }
+      const tx = db.transaction(storeNames, "readwrite");
+      if (db.objectStoreNames.contains(LEGACY_STORE_NAME)) {
+        tx.objectStore(LEGACY_STORE_NAME).delete(storyId);
+      }
+      if (db.objectStoreNames.contains(HISTORY_STORE_NAME)) {
+        const histStore = tx.objectStore(HISTORY_STORE_NAME);
+        const index = histStore.index(HISTORY_STORY_INDEX);
+        const cursorReq = index.openCursor(IDBKeyRange.only(storyId));
+        cursorReq.onsuccess = () => {
+          const cursor = cursorReq.result;
+          if (!cursor) return;
+          cursor.delete();
+          cursor.continue();
+        };
+      }
       tx.oncomplete = () => {
         db.close();
         resolve();
@@ -185,6 +676,8 @@ export async function deleteReadingAttempt(storyId: string): Promise<void> {
 
 export function clearMemoryReadingAttempts(): void {
   memoryAttempts.clear();
+  memoryHistory.clear();
+  historySeq = 0;
 }
 
 export async function checkMicAvailability(): Promise<{
@@ -239,6 +732,7 @@ export function createReadingRecorder(options: ReadingRecorderOptions): ReadingR
   let active = false;
   let paused = false;
   let disposed = false;
+  let hadError = false;
   let startedAtIso = "";
   let accumulatedMs = 0;
   let segmentStartedClockMs: number | null = null;
@@ -420,19 +914,18 @@ export function createReadingRecorder(options: ReadingRecorderOptions): ReadingR
           storyId,
           startedAt: startedAtIso || new Date().toISOString(),
           durationMs,
-          audioBlob: blob,
+          audioBlob: hadError ? null : blob,
           transcript: combinedTranscript,
           wordEvents: [...wordEvents],
+          ...(hadError ? { hadError: true } : {}),
         };
         chunks = [];
+        stopPromise = null;
         if (disposed) {
           resolve(null);
           return;
         }
-        void saveReadingAttempt(attempt).finally(() => {
-          stopPromise = null;
-          resolve(attempt);
-        });
+        resolve(attempt);
       };
 
       if (!mr || mr.state === "inactive") {
@@ -443,9 +936,10 @@ export function createReadingRecorder(options: ReadingRecorderOptions): ReadingR
       }
 
       let finished = false;
-      const finish = () => {
+      const finish = (errored = false) => {
         if (finished) return;
         finished = true;
+        if (errored) hadError = true;
         mr.ondataavailable = null;
         mr.onstop = null;
         mr.onerror = null;
@@ -454,18 +948,18 @@ export function createReadingRecorder(options: ReadingRecorderOptions): ReadingR
         completeWithBlob(blob);
       };
 
-      mr.onstop = finish;
-      mr.onerror = finish;
+      mr.onstop = () => finish(false);
+      mr.onerror = () => finish(true);
 
       try {
         mr.stop();
       } catch {
-        finish();
+        finish(true);
         return;
       }
 
       stopSettleTimer = setTimeout(() => {
-        finish();
+        finish(false);
       }, 400);
     });
 
@@ -506,6 +1000,7 @@ export function createReadingRecorder(options: ReadingRecorderOptions): ReadingR
 
     stream = acquiredStream;
     chunks = [];
+    hadError = false;
     finalTranscript = "";
     interimTranscript = "";
     wordEvents.length = 0;
@@ -522,9 +1017,13 @@ export function createReadingRecorder(options: ReadingRecorderOptions): ReadingR
             chunks.push(evt.data);
           }
         };
+        mr.onerror = () => {
+          hadError = true;
+        };
         mediaRecorder = mr;
         mr.start();
       } catch {
+        hadError = true;
         mediaRecorder = null;
       }
     }

@@ -1,18 +1,37 @@
+import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { ArrowLeft } from "lucide-react";
+import { getReadingHistory, type ReadingHistoryEntry } from "@/lib/simple/reading-recorder";
 import { useSimpleStore } from "@/lib/simple/store/useSimpleStore";
 import { formatMmSs } from "@/lib/simple/session-timer";
 import { UI_STRINGS, pickUi } from "@/content/simple/ui-strings";
+import { ReadingProgressCard } from "@/components/simple/ReadingProgressCard";
 
 export function StageReportPage({ sessionId }: { sessionId: string }) {
   const { reports, mistakes, settings } = useSimpleStore();
   const lang = settings.uiLang;
+  const [readingHistory, setReadingHistory] = useState<ReadingHistoryEntry[]>([]);
 
   const report =
     reports.find((r) => r.sessionId === sessionId) ??
     reports.find((r) => r.stageId === sessionId) ??
     reports[reports.length - 1] ??
     null;
+
+  const reportStageId = report?.stageId ?? null;
+  useEffect(() => {
+    if (!reportStageId) {
+      setReadingHistory([]);
+      return;
+    }
+    let active = true;
+    void getReadingHistory(reportStageId).then((rows) => {
+      if (active) setReadingHistory(rows);
+    });
+    return () => {
+      active = false;
+    };
+  }, [reportStageId]);
 
   if (!report) {
     return (
@@ -104,10 +123,15 @@ export function StageReportPage({ sessionId }: { sessionId: string }) {
             {newMistakesCount}
           </span>
         </p>
-        <Link to="/mistakes" className="dh-simple-btn dh-simple-btn-surface min-h-[40px] px-4 text-xs">
+        <Link
+          to="/mistakes"
+          className="dh-simple-btn dh-simple-btn-surface min-h-[40px] px-4 text-xs"
+        >
           Review in Mistakes Bank
         </Link>
       </div>
+
+      <ReadingProgressCard attempts={readingHistory} />
 
       <div className="grid gap-4 md:grid-cols-2">
         <div className="dh-simple-card space-y-2 p-5">

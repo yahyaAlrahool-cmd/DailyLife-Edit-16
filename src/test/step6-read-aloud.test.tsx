@@ -16,6 +16,7 @@ import {
   MAX_RECORDING_MS,
   clearMemoryReadingAttempts,
   getReadingAttempt,
+  getReadingHistory,
 } from "@/lib/simple/reading-recorder";
 import { SIMPLE_STORE_KEY, localSimpleStore } from "@/lib/simple/store/local";
 import { SimpleShell } from "@/components/simple/SimpleShell";
@@ -348,7 +349,7 @@ describe("STEP 6 READ: Read Aloud page, typography, recording lifecycle & cleanu
     });
   });
 
-  it("4) starts recording on circle click, shows pulsing rings + ticking mm:ss pill, and saves attempt on stop", async () => {
+  it("4) starts recording on circle click, shows pulsing rings + ticking mm:ss pill, shows result timer for 3s+700ms, and saves passing attempt on stop", async () => {
     vi.useFakeTimers();
     const harness = installMediaHarness();
     const story = MOCK_STORY_PARTS[0]!;
@@ -390,12 +391,16 @@ describe("STEP 6 READ: Read Aloud page, typography, recording lifecycle & cleanu
     expect(screen.getByTestId("step6-timer-pill")).toHaveTextContent("00:00");
 
     await act(async () => {
-      vi.advanceTimersByTime(5200);
+      vi.advanceTimersByTime(20_000);
     });
-    expect(screen.getByTestId("step6-timer-pill")).toHaveTextContent("00:05");
+    expect(screen.getByTestId("step6-timer-pill")).toHaveTextContent("00:20");
 
     act(() => {
-      harness.recognitionInstances[0]!.emitTranscript("My name is Sam.", true, 0);
+      harness.recognitionInstances[0]!.emitTranscript(
+        "My name is Sam I live in a small town Today is my first morning at a new school My teacher reads a short story to the class We sit in a small room with wide windows",
+        true,
+        0,
+      );
     });
 
     await act(async () => {
@@ -404,21 +409,29 @@ describe("STEP 6 READ: Read Aloud page, typography, recording lifecycle & cleanu
       await Promise.resolve();
     });
 
-    expect(screen.queryByTestId("step6-timer-pill")).toBeNull();
     expect(screen.queryByTestId("step6-pulse-ring-1")).toBeNull();
+    expect(screen.getByTestId("step6-icon-check")).toBeInTheDocument();
+    expect(screen.getByTestId("step6-timer-pill")).toHaveAttribute("data-timer-state", "success");
+    expect(screen.getByTestId("step6-timer-pill")).toHaveTextContent("00:20");
     expect(harness.trackStop).toHaveBeenCalledTimes(1);
     expect(harness.recognitionInstances[0]!.stop).toHaveBeenCalled();
+
+    // Result timer holds 3s then fades out over 700ms
+    await act(async () => {
+      vi.advanceTimersByTime(3700);
+    });
+    expect(screen.queryByTestId("step6-timer-pill")).toBeNull();
 
     const saved = await getReadingAttempt(story.id);
     expect(saved).not.toBeNull();
     expect(saved!.storyId).toBe(story.id);
     expect(saved!.audioBlob).toBeInstanceOf(Blob);
-    expect(saved!.transcript).toBe("My name is Sam.");
-    expect(saved!.wordEvents.length).toBe(4);
-    expect(saved!.durationMs).toBeGreaterThanOrEqual(5000);
+    expect(saved!.wordEvents.length).toBeGreaterThanOrEqual(30);
+    expect(saved!.durationMs).toBeGreaterThanOrEqual(20_000);
   });
 
   it("5) Enter key stops recording ONLY while active and does nothing while idle", async () => {
+    vi.useFakeTimers();
     const harness = installMediaHarness();
     const story = MOCK_STORY_PARTS[0]!;
     const footerStore = createSessionFooterStore();
@@ -443,12 +456,15 @@ describe("STEP 6 READ: Read Aloud page, typography, recording lifecycle & cleanu
     expect(harness.getUserMedia).not.toHaveBeenCalled();
     expect(screen.queryByTestId("step6-timer-pill")).toBeNull();
 
-    // Start recording
+    // Start recording and hold past min threshold
     await act(async () => {
       fireEvent.click(screen.getByTestId("step6-record-circle"));
       await Promise.resolve();
     });
     expect(screen.getByTestId("step6-timer-pill")).toBeInTheDocument();
+    await act(async () => {
+      vi.advanceTimersByTime(20_000);
+    });
 
     // Enter stops active recording
     await act(async () => {
@@ -457,12 +473,18 @@ describe("STEP 6 READ: Read Aloud page, typography, recording lifecycle & cleanu
       await Promise.resolve();
     });
 
+    expect(screen.getByTestId("step6-timer-pill")).toHaveAttribute("data-timer-state", "success");
+    await act(async () => {
+      vi.advanceTimersByTime(3700);
+    });
     expect(screen.queryByTestId("step6-timer-pill")).toBeNull();
+
     const saved = await getReadingAttempt(story.id);
     expect(saved).not.toBeNull();
   });
 
   it("6) clicking Footer Next while recording stops and saves before calling onCompleteStep", async () => {
+    vi.useFakeTimers();
     const harness = installMediaHarness();
     const story = MOCK_STORY_PARTS[0]!;
     const footerStore = createSessionFooterStore();
@@ -488,8 +510,15 @@ describe("STEP 6 READ: Read Aloud page, typography, recording lifecycle & cleanu
       await Promise.resolve();
     });
 
+    await act(async () => {
+      vi.advanceTimersByTime(20_000);
+    });
     act(() => {
-      harness.recognitionInstances[0]!.emitTranscript("First morning at school.", true, 0);
+      harness.recognitionInstances[0]!.emitTranscript(
+        "My name is Sam I live in a small town Today is my first morning at a new school My teacher reads a short story to the class We sit in a small room with wide windows",
+        true,
+        0,
+      );
     });
 
     await act(async () => {
@@ -501,14 +530,16 @@ describe("STEP 6 READ: Read Aloud page, typography, recording lifecycle & cleanu
 
     const saved = await getReadingAttempt(story.id);
     expect(saved).not.toBeNull();
-    expect(saved!.transcript).toBe("First morning at school.");
+    expect(saved!.transcript).toContain("first morning at");
     expect(onCompleteStep).toHaveBeenCalledTimes(1);
     expect(harness.trackStop).toHaveBeenCalledTimes(1);
   });
 
-  it("7) re-recording replaces the previous attempt and Header Restart deletes the stored attempt", async () => {
+  it("7) re-recording via Keep/Redo appends to reading history and Header Restart preserves reading history", async () => {
     const harness = installMediaHarness();
     const story = MOCK_STORY_PARTS[0]!;
+    const sampleTranscript =
+      "My name is Sam I live in a small town Today is my first morning at a new school My teacher reads a short story to the class We sit in a small room with wide windows";
 
     await renderWithRouter(
       <SimpleShell>
@@ -518,38 +549,51 @@ describe("STEP 6 READ: Read Aloud page, typography, recording lifecycle & cleanu
     );
 
     const circle = await screen.findByTestId("step6-record-circle");
+    vi.useFakeTimers();
 
     // Attempt 1
     await act(async () => {
       fireEvent.click(circle);
       await Promise.resolve();
     });
-    act(() => {
-      harness.recognitionInstances[0]!.emitTranscript("Attempt one.", true, 0);
-    });
     await act(async () => {
-      fireEvent.click(circle);
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-    expect((await getReadingAttempt(story.id))?.transcript).toBe("Attempt one.");
-
-    // Attempt 2 replaces Attempt 1
-    await act(async () => {
-      fireEvent.click(circle);
-      await Promise.resolve();
+      vi.advanceTimersByTime(20_000);
     });
     act(() => {
-      harness.recognitionInstances[1]!.emitTranscript("Attempt two.", true, 0);
+      harness.recognitionInstances[0]!.emitTranscript(sampleTranscript, true, 0);
     });
     await act(async () => {
       fireEvent.click(circle);
       await Promise.resolve();
       await Promise.resolve();
     });
-    expect((await getReadingAttempt(story.id))?.transcript).toBe("Attempt two.");
+    expect(await getReadingHistory(story.id)).toHaveLength(1);
 
-    // Header Restart -> Restart this step deletes stored attempt
+    // Clicking success circle shows Keep/Redo -> click Redo to record Attempt 2
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("step6-record-circle"));
+    });
+    expect(screen.getByTestId("step6-choice-keep")).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("step6-choice-redo"));
+      await Promise.resolve();
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(22_000);
+    });
+    act(() => {
+      harness.recognitionInstances[1]!.emitTranscript(`${sampleTranscript} red kite`, true, 0);
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("step6-record-circle"));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(await getReadingHistory(story.id)).toHaveLength(2);
+
+    vi.useRealTimers();
+
+    // Header Restart -> Restart this step preserves stored reading history
     fireEvent.click(screen.getByRole("button", { name: /^Restart$/i }));
     const restartStepBtn = await screen.findByRole("button", { name: /Restart this step/i });
     await act(async () => {
@@ -558,7 +602,7 @@ describe("STEP 6 READ: Read Aloud page, typography, recording lifecycle & cleanu
       await Promise.resolve();
     });
 
-    expect(await getReadingAttempt(story.id)).toBeNull();
+    expect(await getReadingHistory(story.id)).toHaveLength(2);
   });
 
   it("8) auto-stops and saves cleanly at the 10-minute (MAX_RECORDING_MS) cap", async () => {
@@ -595,6 +639,11 @@ describe("STEP 6 READ: Read Aloud page, typography, recording lifecycle & cleanu
       await Promise.resolve();
     });
 
+    expect(screen.getByTestId("step6-timer-pill")).toHaveAttribute("data-timer-state", "success");
+    expect(screen.getByTestId("step6-timer-pill")).toHaveTextContent("10:00");
+    await act(async () => {
+      vi.advanceTimersByTime(3700);
+    });
     expect(screen.queryByTestId("step6-timer-pill")).toBeNull();
     expect(harness.trackStop).toHaveBeenCalledTimes(1);
     const saved = await getReadingAttempt(story.id);
@@ -725,7 +774,8 @@ describe("STEP 6 READ: Read Aloud page, typography, recording lifecycle & cleanu
     cleanup();
     clearMemoryReadingAttempts();
 
-    // Case B: SpeechRecognition absent -> audio-only recording still saves cleanly
+    // Case B: SpeechRecognition absent -> audio-only recording meeting duration threshold still saves cleanly
+    vi.useFakeTimers();
     const audioOnlyHarness = installMediaHarness({ withSpeechRecognition: false });
     render(
       <StageRoot motion="always" stepKey="read">
@@ -747,6 +797,10 @@ describe("STEP 6 READ: Read Aloud page, typography, recording lifecycle & cleanu
       await Promise.resolve();
     });
     expect(screen.getByTestId("step6-timer-pill")).toBeInTheDocument();
+
+    await act(async () => {
+      vi.advanceTimersByTime(20_000);
+    });
 
     await act(async () => {
       fireEvent.click(screen.getByTestId("step6-record-circle"));

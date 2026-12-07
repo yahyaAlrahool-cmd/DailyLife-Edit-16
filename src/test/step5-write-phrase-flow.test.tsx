@@ -778,7 +778,10 @@ describe("STEP 5 WRITE: 10-step flow, clean pixel layout, inline typing, 450ms t
     expect(createdAudios).toHaveLength(1);
     const audio1 = createdAudios[0]!;
     expect(audio1.playbackRate).toBe(1.5);
-    expect(audio1.currentTime).toBe(0.5);
+    expect(audio1.currentTime).toBe(0.42);
+    expect(audio1.play).not.toHaveBeenCalled();
+
+    audio1.emit("seeked");
     expect(audio1.play).toHaveBeenCalledTimes(1);
     expect(audio1.totalListenerCount()).toBe(3);
     expect(vi.getTimerCount()).toBe(1);
@@ -912,8 +915,14 @@ describe("STEP 5 WRITE: 10-step flow, clean pixel layout, inline typing, 450ms t
         </StageRoot>
       </StrictMode>,
     );
+    act(() => {
+      vi.advanceTimersByTime(60);
+    });
     expect(strictSpeech.spoken.length).toBeGreaterThanOrEqual(2);
     fireEvent.keyDown(window, { key: "ArrowDown" });
+    act(() => {
+      vi.advanceTimersByTime(60);
+    });
     expect(strictSpeech.spoken.some((u) => u.text === "She walked home.")).toBe(true);
     strictView.unmount();
     expect(vi.getTimerCount()).toBe(0);

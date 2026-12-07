@@ -3,6 +3,7 @@ import { createRouter } from "@tanstack/react-router";
 import { SimplePendingFallback } from "@/components/simple/SimplePendingFallback";
 import { SimpleNotFound, SimpleRouteError } from "@/components/simple/SimpleRouteError";
 import { audioManager } from "@/lib/simple/audio/audio-manager";
+import { safeCancelSynth } from "@/lib/simple/audio/safe-start";
 import { stopAllSpeechRecognition } from "@/lib/simple/useSpeechRecognition";
 import { routeTree } from "./routeTree.gen";
 
@@ -28,11 +29,7 @@ export const getRouter = () => {
     audioManager.stop();
     stopAllSpeechRecognition();
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      try {
-        window.speechSynthesis.cancel();
-      } catch {
-        // ignore
-      }
+      safeCancelSynth(window.speechSynthesis as never);
     }
   });
 

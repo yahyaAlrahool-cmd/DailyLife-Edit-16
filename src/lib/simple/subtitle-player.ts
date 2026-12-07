@@ -1,6 +1,14 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { StorySentence } from "@/lib/simple/schemas";
 import { audioManager } from "@/lib/simple/audio/audio-manager";
+import {
+  SEGMENT_FADE_IN_MS,
+  SEGMENT_PREROLL_MS,
+  markAudioSoundActivity,
+  safeCancelSynth,
+  safeStartHtmlAudio,
+  scheduleSafeSpeak,
+} from "@/lib/simple/audio/safe-start";
 import { resolveMediaUrl } from "@/lib/simple/media-and-mock";
 import { logPerfEvent } from "@/lib/simple/perf-logger";
 import {
@@ -19,12 +27,15 @@ export type SubtitlePlaybackStatus = "idle" | "playing" | "paused" | "finished";
 
 export interface SubtitleAudioLike {
   src: string;
+  preload?: string;
   playbackRate: number;
   preservesPitch?: boolean;
   webkitPreservesPitch?: boolean;
   mozPreservesPitch?: boolean;
   currentTime: number;
   duration: number;
+  readyState?: number;
+  volume?: number;
   play: () => Promise<void>;
   pause: () => void;
   addEventListener: (type: string, cb: () => void) => void;
@@ -186,6 +197,8 @@ export class SubtitlePlayerController {
 
   private audioEl: SubtitleAudioLike | null = null;
   private audioCleanup: (() => void) | null = null;
+  private pendingAudioStartCleanup: (() => void) | null = null;
+  private pendingSpeakCleanup: (() => void) | null = null;
   private displayRafId: number | null = null;
   private displayFallbackInterval: ReturnType<typeof setInterval> | null = null;
   private lastTimeEmitAtMs = 0;
@@ -294,6 +307,11 @@ export class SubtitlePlayerController {
   private initAudioElement(url: string): void {
     try {
       const el = this.createAudio(url);
+      try {
+        el.preload = "auto";
+      } catch {
+        // ignore readonly preload in mocks
+      }
       this.audioEl = el;
       this.usingRealAudio = true;
       this.rate = applyAudioRate(el, this.rate);
@@ -468,8 +486,16 @@ export class SubtitlePlayerController {
     }
   }
 
+  private clearPendingAudioStart(): void {
+    if (this.pendingAudioStartCleanup) {
+      this.pendingAudioStartCleanup();
+      this.pendingAudioStartCleanup = null;
+    }
+  }
+
   private teardownAudio(): void {
     this.stopDisplayLoop();
+    this.clearPendingAudioStart();
     if (this.audioCleanup) {
       this.audioCleanup();
       this.audioCleanup = null;
@@ -743,6 +769,10 @@ export class SubtitlePlayerController {
   }
 
   private clearSpeechTimers(): void {
+    if (this.pendingSpeakCleanup) {
+      this.pendingSpeakCleanup();
+      this.pendingSpeakCleanup = null;
+    }
     if (this.pauseGapTimer !== null) {
       clearTimeout(this.pauseGapTimer);
       this.pauseGapTimer = null;
@@ -775,12 +805,8 @@ export class SubtitlePlayerController {
       this.hasPendingUtterance || Boolean(synth && (synth.speaking || synth.pending));
     this.hasPendingUtterance = false;
     if (synth && shouldCancel) {
-      try {
-        synth.cancel();
-        audioManager.reportDiagnostics({ speaking: false, lastUtteranceEvent: "canceled" });
-      } catch {
-        // ignore
-      }
+      safeCancelSynth(synth as never);
+      audioManager.reportDiagnostics({ speaking: false, lastUtteranceEvent: "canceled" });
     }
   }
 
@@ -893,16 +919,27 @@ export class SubtitlePlayerController {
     this.emit();
 
     if (this.usingRealAudio && this.audioEl) {
-      this.rate = applyAudioRate(this.audioEl, this.rate);
-      this.audioEl.currentTime = this.mediaSettledMs / 1000;
-      void this.audioEl.play().catch(() => {
-        if (this.destroyed || token !== this.runToken) return;
-        this.teardownAudio();
-        this.usingRealAudio = false;
-        this.warning = "Browser voice fallback active.";
-        this.startDisplayLoop();
-        this.speakSentenceAt(this.activeIndex, token);
+      const el = this.audioEl;
+      this.clearPendingAudioStart();
+      this.rate = applyAudioRate(el, this.rate);
+      const useSegmentPreRoll =
+        this.mediaSettledMs > 0 && (fromIndex !== undefined || singleSentence);
+      const { cleanup } = safeStartHtmlAudio({
+        audio: el,
+        startMs: this.mediaSettledMs,
+        preRollMs: useSegmentPreRoll ? SEGMENT_PREROLL_MS : 0,
+        fadeInMs: this.mediaSettledMs > 0 ? SEGMENT_FADE_IN_MS : 0,
+        isActive: () => !this.destroyed && token === this.runToken && this.status === "playing",
+        onPlayRejected: () => {
+          if (this.destroyed || token !== this.runToken) return;
+          this.teardownAudio();
+          this.usingRealAudio = false;
+          this.warning = "Browser voice fallback active.";
+          this.startDisplayLoop();
+          this.speakSentenceAt(this.activeIndex, token);
+        },
       });
+      this.pendingAudioStartCleanup = cleanup;
       return;
     }
 
@@ -938,6 +975,7 @@ export class SubtitlePlayerController {
     this.runToken += 1;
     this.singleSentenceOnly = false;
     this.cancelSpeech();
+    this.clearPendingAudioStart();
     this.stopDisplayLoop();
     if (this.audioEl) {
       try {
@@ -999,6 +1037,7 @@ export class SubtitlePlayerController {
     const token = this.runToken;
     this.singleSentenceOnly = false;
     this.cancelSpeech();
+    this.clearPendingAudioStart();
     this.stopDisplayLoop();
 
     this.mediaSettledMs = clamped;
@@ -1013,28 +1052,37 @@ export class SubtitlePlayerController {
     }
 
     if (this.usingRealAudio && this.audioEl) {
-      try {
-        this.audioEl.currentTime = clamped / 1000;
-      } catch {
-        // ignore
-      }
+      const el = this.audioEl;
       if (wasPlaying) {
         this.status = "playing";
-        this.rate = applyAudioRate(this.audioEl, this.rate);
+        this.rate = applyAudioRate(el, this.rate);
         this.startDisplayLoop();
         this.emit();
-        void this.audioEl.play().catch(() => {
-          if (this.destroyed || token !== this.runToken) return;
-          this.teardownAudio();
-          this.usingRealAudio = false;
-          this.warning = "Browser voice fallback active.";
-          this.startDisplayLoop();
-          const sentenceEnd = base.timed[nextIdx]?.resolvedEndMs ?? clamped;
-          this.speakSentenceAt(nextIdx, token, {
-            partialRemainingMediaMs: Math.max(250, sentenceEnd - clamped),
-          });
+        const { cleanup } = safeStartHtmlAudio({
+          audio: el,
+          startMs: clamped,
+          preRollMs: 0,
+          fadeInMs: clamped > 0 ? SEGMENT_FADE_IN_MS : 0,
+          isActive: () => !this.destroyed && token === this.runToken && this.status === "playing",
+          onPlayRejected: () => {
+            if (this.destroyed || token !== this.runToken) return;
+            this.teardownAudio();
+            this.usingRealAudio = false;
+            this.warning = "Browser voice fallback active.";
+            this.startDisplayLoop();
+            const sentenceEnd = base.timed[nextIdx]?.resolvedEndMs ?? clamped;
+            this.speakSentenceAt(nextIdx, token, {
+              partialRemainingMediaMs: Math.max(250, sentenceEnd - clamped),
+            });
+          },
         });
+        this.pendingAudioStartCleanup = cleanup;
       } else {
+        try {
+          el.currentTime = clamped / 1000;
+        } catch {
+          // ignore
+        }
         if (this.status === "finished" || (this.status === "idle" && clamped > 0)) {
           this.status = "paused";
         }
@@ -1206,11 +1254,7 @@ export class SubtitlePlayerController {
       return;
     }
 
-    if (
-      this.hasPendingUtterance ||
-      this.getSpeechSynthesis()?.speaking ||
-      this.getSpeechSynthesis()?.pending
-    ) {
+    if (this.hasPendingUtterance) {
       this.cancelSpeech();
     } else {
       this.clearSpeechTimers();
@@ -1243,18 +1287,19 @@ export class SubtitlePlayerController {
     utterance.rate = this.rate;
 
     // Watchdog in case Chrome silently drops onstart (e.g. 0 OS voices or autoplay block)
-    this.startWatchdogTimer = setTimeout(() => {
-      if (this.destroyed || token !== this.runToken || this.status !== "playing") return;
-      if (this.activeUtteranceStartMs !== null) return;
-      logPerfEvent("subtitle:watchdog", `onstart timeout @ sentence ${idx + 1}`, 850);
-      this.hasPendingUtterance = false;
-      try {
-        synth.cancel();
-      } catch {
-        // ignore
+    const armStartWatchdog = () => {
+      if (this.startWatchdogTimer !== null) {
+        clearTimeout(this.startWatchdogTimer);
       }
-      this.activateSilentFallback("onstart timeout", idx, token);
-    }, 850);
+      this.startWatchdogTimer = setTimeout(() => {
+        if (this.destroyed || token !== this.runToken || this.status !== "playing") return;
+        if (this.activeUtteranceStartMs !== null) return;
+        logPerfEvent("subtitle:watchdog", `onstart timeout @ sentence ${idx + 1}`, 850);
+        this.hasPendingUtterance = false;
+        safeCancelSynth(synth as never);
+        this.activateSilentFallback("onstart timeout", idx, token);
+      }, 850);
+    };
 
     utterance.onstart = () => {
       if (this.destroyed || token !== this.runToken || this.status !== "playing") return;
@@ -1262,6 +1307,7 @@ export class SubtitlePlayerController {
         clearTimeout(this.startWatchdogTimer);
         this.startWatchdogTimer = null;
       }
+      markAudioSoundActivity();
       audioManager.reportDiagnostics({
         speaking: true,
         lastUtteranceEvent: "onstart",
@@ -1371,6 +1417,7 @@ export class SubtitlePlayerController {
 
     utterance.onend = () => {
       if (this.destroyed || token !== this.runToken) return;
+      markAudioSoundActivity();
       audioManager.reportDiagnostics({ speaking: false, lastUtteranceEvent: "onend" });
       finishSentence(false);
     };
@@ -1390,24 +1437,23 @@ export class SubtitlePlayerController {
       finishSentence(true, code);
     };
 
-    try {
-      if (synth.paused && typeof synth.resume === "function") {
-        try {
-          synth.resume();
-        } catch {
-          // ignore
-        }
-      }
-      this.hasPendingUtterance = true;
-      audioManager.reportDiagnostics({
-        speaking: Boolean(synth.speaking),
-        lastUtteranceEvent: "speak-called",
-        lastUtteranceError: null,
-      });
-      synth.speak(utterance);
-    } catch {
-      finishSentence(true, "speak-threw");
-    }
+    this.hasPendingUtterance = true;
+    this.pendingSpeakCleanup = scheduleSafeSpeak({
+      synth: synth as never,
+      utterance,
+      isActive: () => !this.destroyed && token === this.runToken && this.status === "playing",
+      onBeforeSpeak: () => {
+        armStartWatchdog();
+        audioManager.reportDiagnostics({
+          speaking: Boolean(synth.speaking),
+          lastUtteranceEvent: "speak-called",
+          lastUtteranceError: null,
+        });
+      },
+      onError: () => {
+        finishSentence(true, "speak-threw");
+      },
+    });
   }
 
   destroy(): void {

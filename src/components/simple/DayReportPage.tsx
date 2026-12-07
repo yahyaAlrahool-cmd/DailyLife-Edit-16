@@ -20,9 +20,11 @@ import {
   getStudyDayKey,
 } from "@/lib/simple/activity";
 import { loadGrammarRules } from "@/lib/simple/data";
+import { getAllReadingHistory, type ReadingHistoryEntry } from "@/lib/simple/reading-recorder";
 import type { GrammarRule } from "@/lib/simple/schemas";
 import { useSimpleStore } from "@/lib/simple/store/useSimpleStore";
 import { isLiveAiTutorEnabled, requestTutorChat } from "@/services/tutor";
+import { ReadingProgressCard } from "@/components/simple/ReadingProgressCard";
 
 export interface DayReportPageProps {
   dayKey: string;
@@ -38,6 +40,7 @@ export function DayReportPage({ dayKey }: DayReportPageProps) {
   const { settings, progress, myWords, mistakes, reports, activityEvents, dailyAggregates } =
     useSimpleStore();
   const [grammarRules, setGrammarRules] = useState<GrammarRule[]>([]);
+  const [readingHistory, setReadingHistory] = useState<ReadingHistoryEntry[]>([]);
   const [tutorNote, setTutorNote] = useState<{
     replyText: string;
     followUpQuestion: string | null;
@@ -69,6 +72,16 @@ export function DayReportPage({ dayKey }: DayReportPageProps) {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    void getAllReadingHistory().then((rows) => {
+      if (active) setReadingHistory(rows);
+    });
+    return () => {
+      active = false;
+    };
+  }, [dayKey]);
 
   const lang = settings.uiLang;
   const aiTutorEnabled = isLiveAiTutorEnabled();
@@ -124,6 +137,16 @@ export function DayReportPage({ dayKey }: DayReportPageProps) {
         .sort((a, b) => b.localeCompare(a))
         .slice(0, 7),
     [dailyAggregates],
+  );
+
+  const dayReadingAttempts = useMemo(
+    () =>
+      readingHistory.filter((entry) => {
+        const ts = Date.parse(entry.startedAt);
+        if (!Number.isFinite(ts)) return false;
+        return getStudyDayKey(ts, settings.dayStartHour) === dayKey;
+      }),
+    [dayKey, readingHistory, settings.dayStartHour],
   );
 
   async function handleAskTutorNote() {
@@ -551,6 +574,8 @@ export function DayReportPage({ dayKey }: DayReportPageProps) {
           )}
         </section>
       </div>
+
+      <ReadingProgressCard attempts={dayReadingAttempts} />
 
       {/* 4. Best 3 Strengths & Worst 3 Weak Spots */}
       <div className="grid gap-4 md:grid-cols-2">

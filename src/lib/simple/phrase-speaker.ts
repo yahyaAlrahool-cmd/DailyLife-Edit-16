@@ -1,4 +1,11 @@
 import { selectPreferredEnglishVoice } from "@/lib/simple/audio/audio-manager";
+import {
+  SEGMENT_PREROLL_MS,
+  markAudioSoundActivity,
+  safeCancelSynth,
+  safeStartHtmlAudio,
+  scheduleSafeSpeak,
+} from "@/lib/simple/audio/safe-start";
 import { resolveMediaUrl } from "@/lib/simple/media-and-mock";
 import { acquireSessionTimerMediaHold } from "@/lib/simple/session-timer";
 import { normalizePlaybackRate } from "@/lib/simple/subtitle-timing";
@@ -19,11 +26,14 @@ export interface PhraseSpeaker {
 
 export interface PhraseSpeakerAudioLike {
   src: string;
+  preload?: string;
   playbackRate: number;
   preservesPitch?: boolean;
   webkitPreservesPitch?: boolean;
   mozPreservesPitch?: boolean;
   currentTime: number;
+  readyState?: number;
+  volume?: number;
   play: () => Promise<void>;
   pause: () => void;
   addEventListener: (type: string, cb: () => void) => void;
@@ -43,6 +53,8 @@ export interface PhraseSpeakerUtteranceLike {
 export interface PhraseSpeakerSpeechSynthesisLike {
   speak: (utterance: PhraseSpeakerUtteranceLike) => void;
   cancel: () => void;
+  resume?: () => void;
+  paused?: boolean;
   speaking?: boolean;
   pending?: boolean;
   getVoices?: () => SpeechSynthesisVoice[];
@@ -84,6 +96,8 @@ export function createPhraseSpeaker(deps: PhraseSpeakerDeps = {}): PhraseSpeaker
   let destroyed = false;
   let activeAudio: PhraseSpeakerAudioLike | null = null;
   let audioCleanupFns: Array<() => void> = [];
+  let audioStartCleanup: (() => void) | null = null;
+  let speakScheduleCleanup: (() => void) | null = null;
   let boundaryTimerId: ReturnType<typeof setTimeout> | null = null;
   let activeUtterance: PhraseSpeakerUtteranceLike | null = null;
   let speechActive = false;
@@ -104,6 +118,10 @@ export function createPhraseSpeaker(deps: PhraseSpeakerDeps = {}): PhraseSpeaker
   };
 
   const cleanupAudio = () => {
+    if (audioStartCleanup) {
+      audioStartCleanup();
+      audioStartCleanup = null;
+    }
     for (const fn of audioCleanupFns) {
       fn();
     }
@@ -119,6 +137,10 @@ export function createPhraseSpeaker(deps: PhraseSpeakerDeps = {}): PhraseSpeaker
   };
 
   const cleanupUtterance = (cancelSynth: boolean) => {
+    if (speakScheduleCleanup) {
+      speakScheduleCleanup();
+      speakScheduleCleanup = null;
+    }
     if (activeUtterance) {
       activeUtterance.onstart = null;
       activeUtterance.onend = null;
@@ -129,11 +151,7 @@ export function createPhraseSpeaker(deps: PhraseSpeakerDeps = {}): PhraseSpeaker
     if (cancelSynth && synth) {
       const hasPending = Boolean(speechActive || synth.speaking || synth.pending);
       if (hasPending) {
-        try {
-          synth.cancel();
-        } catch {
-          // Ignore SpeechSynthesis errors in restricted environments
-        }
+        safeCancelSynth(synth as never);
       }
     }
     speechActive = false;
@@ -182,6 +200,7 @@ export function createPhraseSpeaker(deps: PhraseSpeakerDeps = {}): PhraseSpeaker
 
     const finishSpeech = () => {
       if (callToken !== token) return;
+      markAudioSoundActivity();
       cleanupUtterance(false);
       releaseHold();
     };
@@ -190,16 +209,19 @@ export function createPhraseSpeaker(deps: PhraseSpeakerDeps = {}): PhraseSpeaker
       if (callToken !== token) {
         cleanupUtterance(true);
         releaseHold();
+        return;
       }
+      markAudioSoundActivity();
     };
     utt.onend = finishSpeech;
     utt.onerror = finishSpeech;
 
-    try {
-      synth.speak(utt);
-    } catch {
-      finishSpeech();
-    }
+    speakScheduleCleanup = scheduleSafeSpeak({
+      synth: synth as never,
+      utterance: utt,
+      isActive: () => !destroyed && callToken === token,
+      onError: finishSpeech,
+    });
   };
 
   const speak = (request: PhraseSpeakRequest) => {
@@ -236,9 +258,8 @@ export function createPhraseSpeaker(deps: PhraseSpeakerDeps = {}): PhraseSpeaker
           audio.preservesPitch = true;
           audio.webkitPreservesPitch = true;
           audio.mozPreservesPitch = true;
-          audio.currentTime = startMs / 1000;
         } catch {
-          // Ignore seek error before metadata load
+          // Ignore rate setup errors in restricted environments
         }
 
         const endSec = endMs / 1000;
@@ -247,6 +268,7 @@ export function createPhraseSpeaker(deps: PhraseSpeakerDeps = {}): PhraseSpeaker
           if (callToken !== token) return;
           clearBoundaryTimer();
           cleanupAudio();
+          markAudioSoundActivity();
           releaseHold();
         };
 
@@ -277,27 +299,30 @@ export function createPhraseSpeaker(deps: PhraseSpeakerDeps = {}): PhraseSpeaker
           () => audio.removeEventListener("error", handleError),
         );
 
-        const expectedMs = Math.max(
-          250,
-          Math.round((endMs - startMs) / rate) + SEGMENT_SAFETY_BUFFER_MS,
-        );
-        boundaryTimerId = setTimeout(stopSegment, expectedMs);
-
-        try {
-          const playPromise = audio.play();
-          if (playPromise && typeof playPromise.catch === "function") {
-            void playPromise.catch(() => {
-              if (callToken !== token) return;
-              clearBoundaryTimer();
-              cleanupAudio();
-              speakWithSpeechSynthesis(cleanText, rate, callToken);
-            });
-          }
-        } catch {
+        const fallbackToSpeech = () => {
+          if (callToken !== token) return;
           clearBoundaryTimer();
           cleanupAudio();
           speakWithSpeechSynthesis(cleanText, rate, callToken);
-        }
+        };
+
+        const { effectiveStartMs, cleanup } = safeStartHtmlAudio({
+          audio,
+          startMs,
+          preRollMs: SEGMENT_PREROLL_MS,
+          isActive: () => !destroyed && callToken === token && activeAudio === audio,
+          onStarted: () => {
+            if (callToken !== token || destroyed) return;
+            const expectedMs = Math.max(
+              250,
+              Math.round((endMs - effectiveStartMs) / rate) + SEGMENT_SAFETY_BUFFER_MS,
+            );
+            clearBoundaryTimer();
+            boundaryTimerId = setTimeout(stopSegment, expectedMs);
+          },
+          onPlayRejected: fallbackToSpeech,
+        });
+        audioStartCleanup = cleanup;
         return;
       }
     }

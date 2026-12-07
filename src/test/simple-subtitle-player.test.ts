@@ -8,6 +8,7 @@ import {
   type SubtitleSpeechSynthesisLike,
   type SubtitleUtteranceLike,
 } from "@/lib/simple/subtitle-player";
+import { CANCEL_TO_SPEAK_DELAY_MS } from "@/lib/simple/audio/safe-start";
 import { PAUSE_BETWEEN_SENTENCES_MS } from "@/lib/simple/subtitle-timing";
 import { SessionWorkspaceProvider } from "@/components/simple/SessionWorkspaceContext";
 import { StageStep2Subtitles } from "@/components/simple/stage/StageStep2Subtitles";
@@ -174,6 +175,7 @@ describe("SubtitlePlayerController & dynamic sentence timings", () => {
     expect(cancel).toHaveBeenCalled();
     expect(ctrl.getSnapshot().status).toBe("playing");
     expect(ctrl.getSnapshot().activeIndex).toBe(1);
+    vi.advanceTimersByTime(CANCEL_TO_SPEAK_DELAY_MS);
     expect(spoken).toHaveLength(3);
     expect(spoken[2]!.text).toBe(sentences[1]!.text);
     expect(spoken[2]!.rate).toBe(1.25);
@@ -239,12 +241,14 @@ describe("SubtitlePlayerController & dynamic sentence timings", () => {
     ctrl.play();
     expect(ctrl.getSnapshot().status).toBe("playing");
     expect(ctrl.getSnapshot().activeIndex).toBe(1);
+    vi.advanceTimersByTime(CANCEL_TO_SPEAK_DELAY_MS);
     expect(spoken).toHaveLength(4);
 
     // Jump directly to final sentence while playing
     ctrl.jumpToSentence(2);
     expect(ctrl.getSnapshot().activeIndex).toBe(2);
     expect(ctrl.getSnapshot().status).toBe("playing");
+    vi.advanceTimersByTime(CANCEL_TO_SPEAK_DELAY_MS);
     expect(spoken).toHaveLength(5);
 
     // Finish last sentence -> finished state keeping last index
