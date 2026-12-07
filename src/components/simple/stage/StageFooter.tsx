@@ -17,6 +17,8 @@ interface StageFooterProps {
   timerController?: SessionTimerController;
   fallbackStat?: string;
   uiLang?: UiLang;
+  footerLtr?: boolean;
+  hideButtonChevrons?: boolean;
   onFallbackBack?: () => void;
   fallbackBackDisabled?: boolean;
   onFallbackPrimary?: () => void;
@@ -49,6 +51,8 @@ export function StageFooter({
   timerController,
   fallbackStat = "",
   uiLang = "en",
+  footerLtr = false,
+  hideButtonChevrons = false,
   onFallbackBack,
   fallbackBackDisabled = false,
   onFallbackPrimary,
@@ -62,7 +66,10 @@ export function StageFooter({
     Boolean(footerState.backDisabled) || (!footerState.onBack && fallbackBackDisabled);
 
   return (
-    <footer className="relative z-10 shrink-0 border-t border-[#2b2728] bg-[#0f0d0e] pb-[max(12px,env(safe-area-inset-bottom))] pt-2.5">
+    <footer
+      dir={footerLtr ? "ltr" : undefined}
+      className="relative z-10 shrink-0 border-t border-[#2b2728] bg-[#0f0d0e] pb-[max(12px,env(safe-area-inset-bottom))] pt-2.5"
+    >
       <div className="dh-stage-container flex flex-wrap items-center justify-between gap-2 sm:flex-nowrap sm:gap-3">
         <button
           type="button"
@@ -74,22 +81,24 @@ export function StageFooter({
               onFallbackBack?.();
             }
           }}
-          className="dh-simple-btn dh-simple-btn-surface order-1 min-h-[48px] shrink-0 px-3.5 sm:px-4"
+          className="dh-simple-btn dh-simple-btn-surface order-1 min-h-[48px] shrink-0 px-4 sm:px-5"
           aria-label={resolvedBackLabel}
         >
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d="m15 18-6-6 6-6" />
-          </svg>
+          {!hideButtonChevrons && (
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="m15 18-6-6 6-6" />
+            </svg>
+          )}
           <span>{resolvedBackLabel}</span>
         </button>
 
@@ -125,20 +134,21 @@ export function StageFooter({
 
           {(Boolean(timerController) || remainingSec !== null || !footerState.hideCenterStat) && (
             <div
-              dir={uiLang === "ar" ? "rtl" : "ltr"}
+              dir={footerLtr ? "ltr" : uiLang === "ar" ? "rtl" : "ltr"}
               className="dh-simple-tabular inline-flex shrink-0 items-center gap-2 rounded-full border border-[#2b2728] bg-[#1b1819] px-3.5 py-2 text-xs font-semibold text-[#f4f1f0]"
             >
               {timerController ? (
                 <StageTimerPill
                   controller={timerController}
-                  uiLang={uiLang}
+                  uiLang={footerLtr ? "en" : uiLang}
                   hideDot={Boolean(footerState.hideCenterStat)}
                 />
               ) : (
                 remainingSec !== null && (
                   <>
                     <span>
-                      {formatMmSs(remainingSec)} {pickUi(UI_STRINGS.session.left, uiLang)}
+                      {formatMmSs(remainingSec)}{" "}
+                      {pickUi(UI_STRINGS.session.left, footerLtr ? "en" : uiLang)}
                     </span>
                     {!footerState.hideCenterStat && <span className="text-[#5d5658]">·</span>}
                   </>
@@ -170,22 +180,25 @@ export function StageFooter({
                 onFallbackPrimary?.();
               }
             }}
-            className="dh-simple-btn dh-simple-btn-primary order-2 min-h-[48px] shrink-0 px-4 sm:order-3 sm:px-5"
+            dir={!footerLtr && uiLang === "ar" ? "rtl" : "ltr"}
+            className="dh-simple-btn dh-simple-btn-primary order-2 min-h-[48px] shrink-0 px-5 sm:order-3 sm:px-6"
           >
-            <span>{resolvedPrimaryLabel}</span>
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="m9 18 6-6-6-6" />
-            </svg>
+            <span className={uiLang === "ar" ? "dh-ar" : ""}>{resolvedPrimaryLabel}</span>
+            {!hideButtonChevrons && (
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m9 18 6-6-6-6" />
+              </svg>
+            )}
           </button>
         )}
       </div>

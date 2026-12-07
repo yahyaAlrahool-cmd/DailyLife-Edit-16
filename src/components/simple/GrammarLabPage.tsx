@@ -253,6 +253,22 @@ export function GrammarLabPage() {
         </Link>
       </header>
 
+      <section className="dh-simple-card flex flex-wrap items-center justify-between gap-4 border-[#2fd37a]/40 bg-[#0e2016] p-5">
+        <div dir={lang === "ar" ? "rtl" : "ltr"} className={lang === "ar" ? "dh-ar" : ""}>
+          <p className="text-xs font-bold text-[#34d880]">A1 · Rule 1</p>
+          <h2 className="mt-1 text-lg font-extrabold text-[#f4f1f0]">
+            {lang === "ar" ? "أجزاء الكلام" : "Parts of Speech"}
+          </h2>
+        </div>
+        <Link
+          to="/grammar/rule/$id"
+          params={{ id: "1" }}
+          className="dh-simple-btn dh-simple-btn-primary px-5"
+        >
+          {lang === "ar" ? "ابدأ" : "Open Rule 1"}
+        </Link>
+      </section>
+
       <section className="space-y-3">
         <p dir={lang === "ar" ? "rtl" : "ltr"} className="text-sm font-semibold text-[#a8a2a3]">
           {pickUi(UI_STRINGS.grammar.pickRulesPrompt, lang)}

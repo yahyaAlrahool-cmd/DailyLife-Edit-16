@@ -63,6 +63,7 @@ export function createDefaultSnapshot(): SimpleStoreSnapshot {
       ruleAccuracy: {},
       ruleAttempts: {},
       ruleFsrsCards: {},
+      ruleLessons: {},
     },
     mistakes: [],
     activityEvents: [],

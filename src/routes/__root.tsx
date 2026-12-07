@@ -212,7 +212,8 @@ function RootComponent() {
         )}
         {isDevAuthBypassEnabled() &&
           !path.startsWith("/learn/session") &&
-          !path.startsWith("/grammar/stage") && (
+          !path.startsWith("/grammar/stage") &&
+          !path.startsWith("/grammar/rule") && (
             <div
               role="status"
               aria-label="Development mode notice"

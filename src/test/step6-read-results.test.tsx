@@ -924,6 +924,9 @@ describe("STEP 6 READ UPDATE: evaluation, result circles, history, reports & cle
   });
 
   it("Scenario 7: ReadingProgressCard, summarizeReadingProgress, DayReportPage & StageReportPage handle 0, 1, 3, downward & 7 attempts", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-06T14:00:00.000Z"));
+
     // 0 attempts -> hidden
     expect(summarizeReadingProgress([]).points).toEqual([]);
     const emptyView = render(<ReadingProgressCard attempts={[]} />);

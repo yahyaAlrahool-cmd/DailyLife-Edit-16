@@ -48,6 +48,8 @@ import {
 import { findGrammarRule, getGrammarStageNode } from "@/lib/simple/grammar-path";
 import { buildStageReport } from "@/lib/simple/report-aggregator";
 import { UI_STRINGS, pickUi } from "@/content/simple/ui-strings";
+import { getGrammarRuleLesson } from "@/content/simple/grammar/rule-01-parts-of-speech";
+import { GrammarRule1Lesson } from "@/components/simple/GrammarRule1Lesson";
 import { SimpleConfirmDialog } from "@/components/simple/SimpleConfirmDialog";
 import {
   SessionWorkspaceProvider,
@@ -653,45 +655,44 @@ export function StageSessionPage({ stageId, initialStep }: StageSessionPageProps
     });
     setConfirmRestartOpen(false);
     setShowingStageAnalysis(false);
-    setSession((prev) => {
-      const clearedStepState: StageStepResume = { ...prev.stepState };
-      if (prev.currentStep === 1) delete clearedStepState.listenElapsedMs;
-      if (prev.currentStep === 2) delete clearedStepState.subtitleIndex;
-      if (prev.currentStep === 4) delete clearedStepState.wordPracticeIndex;
-      if (prev.currentStep === 5) {
-        delete clearedStepState.writeSentenceIndex;
-        delete clearedStepState.completedWriteIndices;
-        delete clearedStepState.typingValue;
-      }
-      if (prev.currentStep === 6) {
-        delete clearedStepState.step5Mode;
-        delete clearedStepState.step5PageIndex;
-        delete clearedStepState.typingPromptIndex;
-        delete clearedStepState.typingValue;
-        delete clearedStepState.completedTypingIndices;
-      }
-      if (prev.currentStep === 7) {
-        delete clearedStepState.grammarShowingIntro;
-        delete clearedStepState.grammarItemIndex;
-      }
-      if (prev.currentStep === 10) {
-        delete clearedStepState.examQuestionIndex;
-        delete clearedStepState.examAnswers;
-      }
-      const next: StageSessionState = {
-        ...prev,
-        ...(prev.currentStep === 3 ? { pickedWords: [] } : {}),
-        ...(prev.currentStep === 4 ? { practicedWords: [] } : {}),
-        ...(prev.currentStep === 8 ? { writingDrafts: [] } : {}),
-        ...(prev.currentStep === 9
-          ? { speakingTranscript: "", speakingElapsedSec: 0, speakingReport: null }
-          : {}),
-        currentItemIndex: 1,
-        stepState: clearedStepState,
-      };
-      persistSnapshotImmediately(next);
-      return next;
-    });
+    const prev = sessionRef.current;
+    const clearedStepState: StageStepResume = { ...prev.stepState };
+    if (prev.currentStep === 1) delete clearedStepState.listenElapsedMs;
+    if (prev.currentStep === 2) delete clearedStepState.subtitleIndex;
+    if (prev.currentStep === 4) delete clearedStepState.wordPracticeIndex;
+    if (prev.currentStep === 5) {
+      delete clearedStepState.writeSentenceIndex;
+      delete clearedStepState.completedWriteIndices;
+      delete clearedStepState.typingValue;
+    }
+    if (prev.currentStep === 6) {
+      delete clearedStepState.step5Mode;
+      delete clearedStepState.step5PageIndex;
+      delete clearedStepState.typingPromptIndex;
+      delete clearedStepState.typingValue;
+      delete clearedStepState.completedTypingIndices;
+    }
+    if (prev.currentStep === 7) {
+      delete clearedStepState.grammarShowingIntro;
+      delete clearedStepState.grammarItemIndex;
+    }
+    if (prev.currentStep === 10) {
+      delete clearedStepState.examQuestionIndex;
+      delete clearedStepState.examAnswers;
+    }
+    const next: StageSessionState = {
+      ...prev,
+      ...(prev.currentStep === 3 ? { pickedWords: [] } : {}),
+      ...(prev.currentStep === 4 ? { practicedWords: [] } : {}),
+      ...(prev.currentStep === 8 ? { writingDrafts: [] } : {}),
+      ...(prev.currentStep === 9
+        ? { speakingTranscript: "", speakingElapsedSec: 0, speakingReport: null }
+        : {}),
+      currentItemIndex: 1,
+      stepState: clearedStepState,
+    };
+    setSession(next);
+    persistSnapshotImmediately(next);
     setStepResetNonce((n) => n + 1);
   }, [persistSnapshotImmediately, stageId]);
 
@@ -863,6 +864,10 @@ export function StageSessionPage({ stageId, initialStep }: StageSessionPageProps
     story && activeGrammarNode && grammarRules.length > 0
       ? findGrammarRule(grammarRules, activeGrammarNode.primaryRuleId)
       : null;
+  const step7RuleLesson = activeGrammarNode
+    ? getGrammarRuleLesson(activeGrammarNode.primaryRuleId)
+    : null;
+  const isStep7EmbeddedRuleLesson = session.currentStep === 7 && Boolean(step7RuleLesson);
 
   const stepBadge =
     lang === "ar"
@@ -886,7 +891,21 @@ export function StageSessionPage({ stageId, initialStep }: StageSessionPageProps
               />
             ) : undefined
           }
-          showArabicToggle={ARABIC_TOGGLE_STEPS.has(session.currentStep)}
+          {...(isStep7EmbeddedRuleLesson
+            ? {
+                langToggle: {
+                  lang,
+                  onChange: (nextLang) => {
+                    if (nextLang === lang) return;
+                    void updateSettings({ uiLang: nextLang });
+                    flushSimpleStoreNow();
+                  },
+                },
+              }
+            : {})}
+          showArabicToggle={
+            ARABIC_TOGGLE_STEPS.has(session.currentStep) && !isStep7EmbeddedRuleLesson
+          }
           showArabic={settings.showArabic}
           onToggleArabic={() =>
             void updateSettings({
@@ -917,7 +936,7 @@ export function StageSessionPage({ stageId, initialStep }: StageSessionPageProps
           </div>
         )}
 
-        <StageBody centerShort={Boolean(completionInfo || !story)}>
+        <StageBody centerShort={Boolean(completionInfo || !story || isStep7EmbeddedRuleLesson)}>
           {completionInfo ? (
             <div className="dh-fade-up mx-auto w-full max-w-md space-y-6 rounded-[24px] border border-[#2fd37a]/40 bg-[#141112] p-8 text-center">
               <div className="dh-correct-anim mx-auto flex size-16 items-center justify-center rounded-full bg-[#2fd37a] text-[#072213]">
@@ -1075,6 +1094,28 @@ export function StageSessionPage({ stageId, initialStep }: StageSessionPageProps
                   sessionPaused={timerStatus.paused}
                   onBackStep={() => advanceToStep(5)}
                   onCompleteStep={() => advanceToStep(7, 100)}
+                />
+              ) : session.currentStep === 7 && step7RuleLesson ? (
+                <GrammarRule1Lesson
+                  key="7-embedded"
+                  variant="embedded"
+                  lesson={step7RuleLesson}
+                  sessionPaused={timerStatus.paused}
+                  resetNonce={stepResetNonce}
+                  getSessionElapsedSec={() => timerController.getActiveElapsedSec()}
+                  onProgressReport={(idx, total) => updateResumeMeta(idx, total)}
+                  onBackStep={() => advanceToStep(6)}
+                  onCompleteStep={(accuracyPct) => {
+                    const resolvedAcc = accuracyPct ?? 100;
+                    const qTotal = step7RuleLesson.quickCheck.questions.length;
+                    const qCorrect = Math.round((resolvedAcc / 100) * qTotal);
+                    setSession((prev) => ({
+                      ...prev,
+                      grammarCorrectCount: qCorrect,
+                      grammarTotalCount: qTotal,
+                    }));
+                    advanceToStep(8, resolvedAcc);
+                  }}
                 />
               ) : session.currentStep === 7 && grammarRules.length > 0 ? (
                 <StageStep6Grammar

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { UI_STRINGS, pickUi } from "@/content/simple/ui-strings";
 import { loadGrammarRules } from "@/lib/simple/data";
 import { findGrammarRule, GRAMMAR_PATH_116 } from "@/lib/simple/grammar-path";
@@ -8,6 +8,7 @@ import type { GrammarRule } from "@/lib/simple/schemas";
 import { useSimpleStore } from "@/lib/simple/store/useSimpleStore";
 import { audioManager } from "@/lib/simple/audio/audio-manager";
 import { evaluatePageArrowKey } from "@/lib/simple/navigator-state";
+import { GrammarRule1Lesson } from "@/components/simple/GrammarRule1Lesson";
 import { StageStep6Grammar } from "@/components/simple/stage/StageStep6Grammar";
 import { SimpleConfirmDialog } from "@/components/simple/SimpleConfirmDialog";
 import {
@@ -22,6 +23,22 @@ import { ArabicText } from "@/components/simple/stage/ArabicText";
 import { TapTranslate } from "@/components/simple/stage/TapTranslate";
 
 export function GrammarRulePage({ ruleId }: { ruleId: string }) {
+  const navigate = useNavigate();
+  const numericId = Math.max(1, Math.min(17, Number.parseInt(ruleId, 10) || 1));
+
+  if (numericId === 1) {
+    return (
+      <GrammarRule1Lesson
+        onExit={() => void navigate({ to: "/grammar" })}
+        onNextRule={() => void navigate({ to: "/grammar/rule/$id", params: { id: "2" } })}
+      />
+    );
+  }
+
+  return <LegacyGrammarRulePage numericId={numericId} />;
+}
+
+function LegacyGrammarRulePage({ numericId }: { numericId: number }) {
   const { settings, grammar, updateGrammar, updateSettings } = useSimpleStore();
   const [rules, setRules] = useState<GrammarRule[]>([]);
   const [practicing, setPracticing] = useState(false);
@@ -32,7 +49,6 @@ export function GrammarRulePage({ ruleId }: { ruleId: string }) {
   const lastArrowAtRef = useRef(0);
 
   const lang = settings.uiLang;
-  const numericId = Math.max(1, Math.min(17, Number.parseInt(ruleId, 10) || 1));
 
   useEffect(() => {
     let active = true;

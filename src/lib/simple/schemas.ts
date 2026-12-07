@@ -343,11 +343,43 @@ export const stageSessionStateSchema = z.object({
 });
 export type StageSessionState = z.infer<typeof stageSessionStateSchema>;
 
+export const grammarRuleLessonPageSchema = z.enum([
+  "overview",
+  "discover",
+  "categories",
+  "practice",
+  "quick_check",
+  "complete",
+]);
+export type GrammarRuleLessonPage = z.infer<typeof grammarRuleLessonPageSchema>;
+
+export const grammarRuleLessonStageSchema = z.enum([
+  "discover",
+  "categories",
+  "practice",
+  "quick_check",
+]);
+export type GrammarRuleLessonStage = z.infer<typeof grammarRuleLessonStageSchema>;
+
+export const grammarRuleLessonProgressSchema = z.object({
+  ruleId: z.number().int().min(1).max(17),
+  currentPage: grammarRuleLessonPageSchema.default("overview"),
+  completedStages: z.array(grammarRuleLessonStageSchema).default([]),
+  practiceCompletedIndices: z.array(z.number().int().nonnegative()).default([]),
+  quickCheckScore: z.number().int().min(0).max(5).nullable().default(null),
+  quickCheckPassed: z.boolean().default(false),
+  ruleCompleted: z.boolean().default(false),
+  elapsedSec: z.number().nonnegative().default(0),
+  updatedAt: z.string().optional(),
+});
+export type GrammarRuleLessonProgress = z.infer<typeof grammarRuleLessonProgressSchema>;
+
 export const grammarProgressStateSchema = z.object({
   completedGrammarStageIds: z.array(z.number().int().min(1).max(116)).default([]),
   ruleAccuracy: z.record(z.string(), z.number().min(0).max(100)).default({}),
   ruleAttempts: z.record(z.string(), z.number().int().nonnegative()).default({}),
   ruleFsrsCards: z.record(z.string(), fsrsCardRecordSchema).default({}),
+  ruleLessons: z.record(z.string(), grammarRuleLessonProgressSchema).optional(),
 });
 export type GrammarProgressState = z.infer<typeof grammarProgressStateSchema>;
 
